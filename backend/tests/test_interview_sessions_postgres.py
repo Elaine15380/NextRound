@@ -1,0 +1,64 @@
+"""Opt-in real PostgreSQL smoke test inside a rollback-only temporary schema."""
+
+import os
+import unittest
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from app.agents.interview_session import SessionReview, TranscriptDraft
+from app.core.config import settings
+from app.db.base import Base
+from app.db.models.interview import InterviewAnswerVersion, InterviewProject, InterviewQuestion, InterviewSession, InterviewSessionHistory
+from app.schemas.interview_session import ConfirmPairs, ConfirmedPairToLibrary, SessionCreate, TranscriptPair
+from app.services.interview_session import InterviewSessionService
+
+
+class FakeModel:
+    def with_structured_output(self, schema, *, method):
+        self.schema = schema
+        return self
+
+    async def ainvoke(self, messages):
+        if self.schema is TranscriptDraft:
+            return TranscriptDraft(pairs=[TranscriptPair(question="问题？", answer="回答。", source_excerpt="问题？回答。", uncertainty="")])
+        return SessionReview(summary="总结", strengths=[], improvements=[], missing_information=[])
+
+
+@unittest.skipUnless(os.getenv("RUN_INTERVIEW_PG_TEST") == "1", "PostgreSQL test is opt-in")
+class PostgresWorkflowTest(unittest.IsolatedAsyncioTestCase):
+    async def test_saved_interview_workflow(self):
+        engine = create_async_engine(settings.DATABASE_URL)
+        try:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                try:
+                    schema = "interview_workflow_test_" + uuid4().hex
+                    await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+                    await connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                    await connection.execute(text("CREATE TABLE users (id UUID PRIMARY KEY)"))
+                    tables = [model.__table__ for model in (InterviewProject, InterviewQuestion, InterviewSession, InterviewAnswerVersion, InterviewSessionHistory)]
+                    await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
+                    owner = uuid4()
+                    await connection.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": owner})
+                    async with AsyncSession(bind=connection, expire_on_commit=False) as db:
+                        project = InterviewProject(user_id=owner, company="测试", position="岗位", job_description="JD")
+                        db.add(project)
+                        await db.flush()
+                        service = InterviewSessionService(db)
+                        record = await service.create(owner, SessionCreate(project_id=project.id, title="一面", raw_transcript="问题？回答。"))
+                        record = await service.extract(owner, record.id, FakeModel())
+                        pair = TranscriptPair(question="问题？", answer="回答。", source_excerpt="问题？回答。", uncertainty="")
+                        record = await service.confirm(owner, record.id, ConfirmPairs(pairs=[pair], expected_revision=record.revision))
+                        record = await service.review(owner, record.id, FakeModel())
+                        ids = await service.save_pair(owner, record.id, ConfirmedPairToLibrary(pair_index=0, expected_revision=record.revision, category="通用", title="基础版"))
+                        answer = await db.get(InterviewAnswerVersion, ids["answer_id"])
+                        self.assertEqual(answer.source_pair_snapshot["answer"], "回答。")
+                        record = await service.confirm(owner, record.id, ConfirmPairs(pairs=[pair], expected_revision=record.revision))
+                        history = await service.history(owner, record.id, 0, 50)
+                        self.assertEqual(history[0].review_result["summary"], "总结")
+                finally:
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()

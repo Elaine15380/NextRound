@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>面试准备页面示意</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fafafa;color:#171717;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}.top{height:60px;background:white;border-bottom:1px solid #e5e5e5;display:flex;align-items:center;justify-content:space-between;padding:0 28px}.brand{font-weight:700}.note{background:#fff8e5;border-bottom:1px solid #f0dda8;padding:9px 25px;color:#755512;text-align:center;font-size:13px}.shell{display:flex;min-height:calc(100vh - 100px)}aside{width:220px;padding:26px 16px;background:#fff;border-right:1px solid #e5e5e5;flex-shrink:0}aside div{padding:10px 13px;color:#777}aside .active{border-radius:7px;background:#f1f1f1;color:#111;font-weight:600}main{width:min(1024px,100%);margin:32px auto;padding:0 24px 50px}h1{font-size:25px;line-height:1.3;margin:0 0 8px}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:14px 0 8px}.sub,.hint{color:#737373;font-size:14px}.sub{margin:0 0 24px}.card{background:white;border:1px solid #e3e3e3;border-radius:8px;padding:20px;margin-bottom:20px}.hint{margin:0 0 12px}.fact{display:flex;gap:10px;align-items:start;margin:12px 0}.fact span{flex:1}.link{border:0;background:none;color:#353535;text-decoration:underline;cursor:pointer;padding:0}label{display:block;font-size:14px;font-weight:500;margin:12px 0 0}input[type=text],textarea,select{display:block;width:100%;padding:10px 12px;margin-top:5px;border:1px solid #d4d4d4;border-radius:6px;background:#fff;font:inherit;color:#222}textarea{resize:vertical}input[type=checkbox]{margin-top:6px;accent-color:#222}.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}.btn{display:inline-block;border:0;border-radius:6px;background:#171717;color:white;font:500 14px system-ui,"Microsoft YaHei";padding:10px 15px;margin-top:14px;cursor:pointer}.muted-box{border-radius:6px;background:#f5f5f5;padding:14px;margin-top:14px;font-size:14px}.suggestion{display:flex;gap:12px;border-bottom:1px solid #f0f0f0;padding:10px 0}.suggestion span{flex:1}.version{border:1px solid #e5e5e5;border-radius:6px;padding:12px;margin:10px 0}.version strong{display:block}.version p{margin:5px 0}.tag{color:#666;font-size:13px}.footer{color:#888;font-size:12px;text-align:center}@media(max-width:720px){aside{display:none}main{margin:22px auto;padding:0 14px 30px}.row{grid-template-columns:1fr}.top{padding:0 16px}}
+</style>
+</head>
+<body>
+<div class="top"><span class="brand">☰ &nbsp; job_agent</span><span>个人中心　◯</span></div>
+<div class="note">页面示意 · 所有内容均为虚构示例 · 不连接数据库、不调用 AI，也不会保存数据</div>
+<div class="shell"><aside><div>◫　控制台</div><div>▤　聊天</div><div>◯　个人资料</div><div class="active">▣　面试准备</div></aside><main>
+<h1>面试准备</h1><p class="sub">保存已确认的经历，围绕岗位准备问题和回答。模型生成可能产生费用，请检查内容后再保存。</p>
+<section class="card"><h2>1. 个人真实经历</h2><p class="hint">只保存你确认属实的信息。勾选需要用于生成问题的经历。</p>
+<div class="fact"><input type="checkbox" checked><span>我曾参与用户访谈，并整理访谈记录。</span><button class="link" onclick="document.querySelector('#fact').value='我曾参与用户访谈，并整理访谈记录。'">修改</button></div>
+<div class="fact"><input type="checkbox"><span>我参与过一个跨部门协作的项目。</span><button class="link" onclick="document.querySelector('#fact').value='我参与过一个跨部门协作的项目。'">修改</button></div>
+<label>添加经历<textarea id="fact" rows="3" placeholder="填写一条你确认属实的经历"></textarea></label><button class="btn" onclick="demo()">保存经历</button></section>
+<section class="card"><h2>2. 面试岗位</h2><label>选择已有岗位<select><option>示例公司 · 产品经理</option><option>请选择</option></select></label>
+<div class="row"><label>公司<input type="text" placeholder="填写公司名称"></label><label>岗位<input type="text" placeholder="填写应聘岗位"></label></div>
+<label>岗位 JD<textarea rows="4" placeholder="粘贴岗位描述"></textarea></label><button class="btn" onclick="demo()">保存新岗位</button><p class="hint">当前 JD：负责需求分析、跨团队协作与产品方案跟进。（示例）</p></section>
+<section class="card"><h2>3. 准备问题</h2><button class="btn" onclick="demo()">根据岗位和勾选经历生成问题</button>
+<div class="suggestion"><span>请介绍你参与用户访谈时的主要工作。</span><button class="link" onclick="document.querySelector('#question').value='请介绍你参与用户访谈时的主要工作。'">选用</button></div>
+<div class="suggestion"><span>你会如何与不同团队推进一项需求？</span><button class="link" onclick="document.querySelector('#question').value='你会如何与不同团队推进一项需求？'">选用</button></div>
+<label>问题<textarea id="question" rows="2" placeholder="选择或自行填写问题"></textarea></label><label>分类<input type="text" value="通用"></label><button class="btn" onclick="demo()">确认并加入问题库</button></section>
+<section class="card"><h2>4. 问题库与回答版本</h2><label>搜索问题或分类<input type="text" placeholder="搜索已保存的问题"></label><label>选择问题<select><option>［通用］请做一下自我介绍</option><option>［项目经历］请介绍你参与过的项目</option></select></label>
+<label>你的回答<textarea id="answer" rows="5">你好，我有参与用户访谈和跨部门项目协作的经历。希望结合这些经验，进一步做好需求分析和沟通工作。</textarea></label><label>补充的真实事实或修改想法<textarea rows="3" placeholder="例如：希望表达更简洁，保留实际参与的工作"></textarea></label><button class="btn" onclick="document.querySelector('#revision').hidden=false">生成回答修改稿</button>
+<div class="muted-box" id="revision" hidden><strong>示例修改稿</strong><p>你好，我曾参与用户访谈和跨部门项目协作。在工作中，我重视整理信息与沟通，希望结合相关经验做好需求分析和团队协作。</p><p>修改说明：调整了表达顺序。<br>待确认：无。</p><button class="link" onclick="document.querySelector('#answer').value='你好，我曾参与用户访谈和跨部门项目协作。在工作中，我重视整理信息与沟通，希望结合相关经验做好需求分析和团队协作。'">采用并继续编辑</button></div>
+<label>版本名称<input type="text" value="示例公司版"></label><button class="btn" onclick="demo()">确认并保存回答版本</button><h3>已保存版本</h3>
+<div class="version"><strong>基础版 <span class="tag">· 基础版</span></strong><p>你好，我曾参与用户访谈和项目协作，希望继续发挥沟通与整理信息的能力。</p><button class="link" onclick="document.querySelector('#answer').value='你好，我曾参与用户访谈和项目协作，希望继续发挥沟通与整理信息的能力。'">载入编辑</button></div>
+<div class="version"><strong>示例公司版 <span class="tag">· 示例公司</span></strong><p>你好，我曾参与用户访谈和跨部门项目协作，希望结合相关经验做好需求分析和团队协作。</p><button class="link" onclick="document.querySelector('#answer').value='你好，我曾参与用户访谈和跨部门项目协作，希望结合相关经验做好需求分析和团队协作。'">载入编辑</button></div></section>
+<p class="footer">示意稿仅用于预览布局；生成、保存等功能需在实际项目中使用。</p>
+</main></div><script>function demo(){alert('这是独立的页面示意稿，不会保存数据或调用 AI。')}</script>
+</body></html>
