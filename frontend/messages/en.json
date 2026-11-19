@@ -33,6 +33,7 @@
   "nav": {
     "dashboard": "Dashboard",
     "chat": "Chat",
+    "interview": "Interview workspace",
     "knowledge": "Knowledge",
     "knowledgeBases": "Knowledge bases",
     "knowledgeBasesDesc": "Documents & collections",

@@ -1,8 +1,10 @@
 "use client";
 
 import { ArrowUpRight, BookOpen, Code2, FileSearch, Sparkles } from "lucide-react";
+import Link from "next/link";
 
 import { useAuth } from "@/hooks";
+import { ROUTES } from "@/lib/constants";
 
 const PROMPTS = [
   {
@@ -71,6 +73,12 @@ export function ChatEmptyState({ onPick, agentLabel = "pydantic_ai" }: ChatEmpty
           </button>
         ))}
       </div>
+
+      <Link href={ROUTES.INTERVIEW} className="border-border bg-card hover:border-foreground/30 hover:bg-accent mt-5 flex items-center gap-3 rounded-xl border p-4 transition-colors">
+        <span className="bg-muted text-muted-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"><BookOpen className="h-4 w-4" /></span>
+        <span className="min-w-0 flex-1"><span className="text-foreground block text-sm font-medium">面试准备与复盘</span><span className="text-muted-foreground mt-0.5 block text-xs">按岗位整理问题、回答和面试记录。</span></span>
+        <ArrowUpRight className="text-muted-foreground/50 h-4 w-4 shrink-0" />
+      </Link>
 
       <div className="text-muted-foreground mt-8 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs">
         <kbd className="border-border bg-card rounded px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>

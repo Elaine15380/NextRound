@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn, isAppAdmin } from "@/lib/utils";
+import { isRouteActive } from "@/lib/active-route";
 import { APP_NAME, ROUTES } from "@/lib/constants";
 import {
-  LayoutDashboard,
   MessageSquare,
   UserCircle,
   ShieldAlert,
@@ -16,8 +16,8 @@ import { useSidebarStore, useAuthStore } from "@/stores";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/components/ui";
 
 const navigation = [
-  { nameKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
   { nameKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+  { nameKey: "interview", href: ROUTES.INTERVIEW, icon: BookOpen },
   { nameKey: "profile", href: ROUTES.PROFILE, icon: UserCircle },
 ];
 
@@ -29,7 +29,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav className="flex-1 space-y-1 p-4">
       {navigation.map((item) => {
-        const isActive = pathname === item.href;
+        const isActive = isRouteActive(pathname ?? "/", item.href);
         return (
           <Link
             key={item.nameKey}
@@ -48,9 +48,6 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
-      <Link href="/interview" onClick={onNavigate} className="flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-muted-foreground hover:bg-secondary/50 hover:text-secondary-foreground">
-        <BookOpen className="h-5 w-5" />面试准备
-      </Link>
       {isAppAdmin(user) && (
         <Link
           href={ROUTES.ADMIN}

@@ -41,7 +41,7 @@ export function StepDone() {
           Open chat
           <ArrowRight className="h-4 w-4" />
         </Button>
-        <Button size="lg" variant="ghost" onClick={() => router.push(ROUTES.DASHBOARD)}>
+        <Button size="lg" variant="ghost" onClick={() => router.push(ROUTES.INTERVIEW)}>
           Go to dashboard
         </Button>
       </div>

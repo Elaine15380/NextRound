@@ -35,7 +35,7 @@ export function LandingNav({ signInLabel, getStartedLabel, dashboardLabel }: Lan
           {isAuthenticated ? (
             <>
               <Link
-                href={ROUTES.DASHBOARD}
+                href={ROUTES.INTERVIEW}
                 className="bg-brand text-foreground hover:bg-brand-hover rounded-full px-4 py-1.5 text-xs font-semibold transition-colors"
               >
                 {dashboardLabel}

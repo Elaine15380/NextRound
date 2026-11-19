@@ -7,7 +7,7 @@ from app.db.models.chat_file import ChatFile
 from app.db.models.message_rating import MessageRating
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.user_slash_command import UserSlashCommand
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewSessionHistory
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewSessionHistory, InterviewResume
 
 __all__ = [
     "User",
@@ -26,4 +26,5 @@ __all__ = [
     "InterviewSearchRun",
     "InterviewQuestionSource",
     "InterviewSessionHistory",
+    "InterviewResume",
 ]

@@ -9,7 +9,6 @@ import {
   ArrowRight,
   Bell,
   BookOpen,
-  LayoutDashboard,
   LogOut,
   MessageSquare,
   Palette,
@@ -125,9 +124,9 @@ export function CommandPalette() {
 
         <Group heading={t("navigate")}>
           <PaletteItem
-            icon={LayoutDashboard}
-            label={t("dashboard")}
-            onSelect={() => go(ROUTES.DASHBOARD)}
+            icon={BookOpen}
+            label={t("interview")}
+            onSelect={() => go(ROUTES.INTERVIEW)}
           />
           <PaletteItem icon={MessageSquare} label={t("chat")} onSelect={() => go(ROUTES.CHAT)} />
           <PaletteItem icon={UserCircle} label={t("profile")} onSelect={() => go(ROUTES.PROFILE)} />

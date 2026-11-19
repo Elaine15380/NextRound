@@ -20,6 +20,7 @@ interface Action {
 
 const ACTIONS: Action[] = [
   { label: "Start a chat", icon: MessageSquare, href: ROUTES.CHAT, featured: true },
+  { label: "面试准备", icon: BookOpen, href: ROUTES.INTERVIEW },
   { label: "Upload to KB", icon: Database, href: ROUTES.RAG },
   { label: "Settings", icon: Settings, href: ROUTES.SETTINGS },
   { label: "API docs", icon: BookOpen, href: `${BACKEND_URL}/docs`, external: true },

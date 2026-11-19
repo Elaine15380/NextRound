@@ -41,11 +41,11 @@ export function LoginForm() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <div className="space-y-2">
         <span className="eyebrow text-foreground/55">{t("welcomeBack")}</span>
-        <h1 className="text-display-md text-foreground [&_em]:font-accent [&_em]:font-normal [&_em]:italic">
-          Sign in to <em>your workspace.</em>
+        <h1 className="text-foreground text-3xl font-semibold tracking-tight sm:text-4xl">
+          登录 NextRound
         </h1>
         <p className="text-foreground/65 text-sm">
           {t("noAccount")}{" "}
@@ -58,7 +58,7 @@ export function LoginForm() {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <Label
             htmlFor="email"
@@ -76,7 +76,7 @@ export function LoginForm() {
             required
             disabled={isLoading}
             autoComplete="email"
-            className={`h-12 rounded-xl ${emailTouched && email && !emailValid ? "border-destructive" : ""}`}
+            className={`h-11 rounded-xl ${emailTouched && email && !emailValid ? "border-destructive" : ""}`}
           />
           {emailTouched && email && !emailValid && (
             <p className="text-destructive text-xs">{t("emailRequired")}</p>
@@ -107,7 +107,7 @@ export function LoginForm() {
             required
             disabled={isLoading}
             autoComplete="current-password"
-            className="h-12 rounded-xl"
+            className="h-11 rounded-xl"
           />
         </div>
 
@@ -120,7 +120,7 @@ export function LoginForm() {
         <Button
           type="submit"
           disabled={isLoading}
-          className="bg-foreground text-background hover:bg-foreground/90 h-12 w-full rounded-full text-base font-medium"
+          className="bg-foreground text-background hover:bg-foreground/90 h-11 w-full rounded-full text-base font-medium"
         >
           {isLoading ? (
             t("loggingIn")

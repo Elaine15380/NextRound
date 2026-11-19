@@ -20,7 +20,7 @@ export default function NotFound() {
         </Button>
         <NotFoundBackButton />
         <Button variant="secondary" asChild>
-          <Link href={ROUTES.DASHBOARD}>Dashboard</Link>
+          <Link href={ROUTES.INTERVIEW}>面试工作台</Link>
         </Button>
       </div>
     </div>

@@ -65,7 +65,7 @@ export function OnboardingShell({
           </Link>
           {!hideSkip && (
             <Link
-              href={ROUTES.DASHBOARD}
+              href={ROUTES.INTERVIEW}
               className="text-muted-foreground hover:text-foreground text-xs font-medium tracking-wide uppercase"
             >
               Skip for now →

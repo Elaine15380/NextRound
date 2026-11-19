@@ -41,7 +41,7 @@ export default function AuthCallbackPage() {
         if (cancelled) return;
         useAuthStore.getState().setUser(data.user);
         useAuthStore.getState().setAccessToken(data.access_token);
-        router.replace("/dashboard");
+        router.replace("/interview");
       } catch {
         if (!cancelled) {
           setError("Sign-in failed");

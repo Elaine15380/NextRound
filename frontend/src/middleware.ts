@@ -1,7 +1,8 @@
 import createMiddleware from "next-intl/middleware";
+import { NextRequest, NextResponse } from "next/server";
 import { locales, defaultLocale } from "./i18n";
 
-export default createMiddleware({
+const intlMiddleware = createMiddleware({
   locales,
   defaultLocale,
   // Don't prefix the default locale (e.g., /about instead of /en/about)
@@ -11,6 +12,17 @@ export default createMiddleware({
   // Accept-Language header. The user opts into Polish via the LanguageSwitcher.
   localeDetection: false,
 });
+
+export default function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname.replace(/\/$/, "") || "/";
+  const locale = locales.find((item) => pathname === `/${item}`);
+  if (pathname === "/" || locale) {
+    const target = request.nextUrl.clone();
+    target.pathname = locale && locale !== defaultLocale ? `/${locale}/interview` : "/interview";
+    return NextResponse.redirect(target);
+  }
+  return intlMiddleware(request);
+}
 
 export const config = {
   matcher: [

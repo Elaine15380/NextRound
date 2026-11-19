@@ -1,4 +1,4 @@
-export const APP_NAME = "job_agent";
+export const APP_NAME = "NextRound";
 export const APP_DESCRIPTION = "A FastAPI project";
 
 export const API_ROUTES = {
@@ -19,6 +19,7 @@ export const ROUTES = {
   FORGOT_PASSWORD: "/forgot-password",
   DASHBOARD: "/dashboard",
   CHAT: "/chat",
+  INTERVIEW: "/interview",
   PROFILE: "/profile",
   SETTINGS: "/settings",
   SETTINGS_PROFILE: "/settings/profile",

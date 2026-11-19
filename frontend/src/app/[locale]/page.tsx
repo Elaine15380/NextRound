@@ -306,7 +306,7 @@ export default async function HomePage() {
                 </>
               }
               description="A live dashboard of every question asked, answer rated, and workflow run. Spot gaps, find power users, and prove the ROI."
-              cta={{ label: "Explore the dashboard", href: ROUTES.DASHBOARD }}
+              cta={{ label: "打开面试工作台", href: ROUTES.INTERVIEW }}
               mockup={<FeatureMockup kind="billing" className="max-w-none" />}
               mockupSide="left"
               stat={{ value: "+18%", label: "avg. monthly engagement" }}

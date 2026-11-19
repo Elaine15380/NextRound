@@ -54,6 +54,8 @@ def test_versions_and_owner_isolation():
             versions = await service.list_answers(owner, question.id)
             assert {item.id for item in versions} == {first.id, second.id}
             assert first.content == "基础回答" and second.project_id == project.id
+            project_answers = await service.list_project_answers(owner, project.id)
+            assert [item.id for item in project_answers] == [second.id]
             assert len(await service.list_questions(owner, "自我介绍")) == 1
             assert (await service.get_project(owner, project.id)).position == "高级产品经理"
             assert (await service.get_answer(owner, question.id, first.id)).content == "基础回答"
@@ -63,6 +65,8 @@ def test_versions_and_owner_isolation():
             own_question = await service.create_question(other, QuestionCreate(content="问题", category="其他"))
             with pytest.raises(NotFoundError):
                 await service.update_project(other, project.id, ProjectUpdate(company="其他公司"))
+            with pytest.raises(NotFoundError):
+                await service.list_project_answers(other, project.id)
             with pytest.raises(NotFoundError):
                 await service.get_answer(other, own_question.id, first.id)
             with pytest.raises(NotFoundError):

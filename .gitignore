@@ -88,6 +88,7 @@ venv.bak/
 cython_debug/
 
 # Local development
+.local-backups/
 *.db
 *.sqlite
 *.sqlite3

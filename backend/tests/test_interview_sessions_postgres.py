@@ -55,6 +55,8 @@ class PostgresWorkflowTest(unittest.IsolatedAsyncioTestCase):
                         ids = await service.save_pair(owner, record.id, ConfirmedPairToLibrary(pair_index=0, expected_revision=record.revision, category="通用", title="基础版"))
                         answer = await db.get(InterviewAnswerVersion, ids["answer_id"])
                         self.assertEqual(answer.source_pair_snapshot["answer"], "回答。")
+                        project_answers = await service.library.list_project_answers(owner, project.id)
+                        self.assertEqual([item.id for item in project_answers], [answer.id])
                         record = await service.confirm(owner, record.id, ConfirmPairs(pairs=[pair], expected_revision=record.revision))
                         history = await service.history(owner, record.id, 0, 50)
                         self.assertEqual(history[0].review_result["summary"], "总结")

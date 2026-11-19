@@ -49,8 +49,8 @@ type NavEntry =
   | { kind: "menu"; labelKey: string; icon: LucideIcon; adminOnly?: boolean; items: NavLeaf[] };
 
 const NAV: NavEntry[] = [
-  { kind: "link", labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
   { kind: "link", labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+  { kind: "link", labelKey: "interview", href: ROUTES.INTERVIEW, icon: BookOpen },
   {
     kind: "menu",
     labelKey: "admin",
@@ -126,7 +126,7 @@ export function Header() {
           </Button>
 
           <Link
-            href={ROUTES.DASHBOARD}
+            href={ROUTES.INTERVIEW}
             className="flex items-center gap-2 pr-1 text-sm font-bold tracking-tight sm:text-base"
           >
             <span
@@ -159,7 +159,6 @@ export function Header() {
                 <NavMenu key={entry.labelKey} entry={entry} />
               ),
             )}
-            <Link href="/interview" className="text-muted-foreground hover:text-foreground hover:bg-foreground/5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium"><BookOpen className="h-3.5 w-3.5" />面试工作台</Link>
           </nav>
         </div>
 

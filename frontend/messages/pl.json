@@ -33,6 +33,7 @@
   "nav": {
     "dashboard": "Panel",
     "chat": "Czat",
+    "interview": "Przygotowanie do rozmowy",
     "knowledge": "Wiedza",
     "knowledgeBases": "Bazy wiedzy",
     "knowledgeBasesDesc": "Dokumenty i kolekcje",

@@ -82,3 +82,15 @@ In the Vercel dashboard set `BACKEND_URL=https://api.your-domain.com`,
 and `NEXT_PUBLIC_SITE_URL=https://your-domain.com`, then redeploy — the
 `NEXT_PUBLIC_*` ones only take effect on a fresh build. See the project root
 `docs/deploy.md` for details.
+
+### 本地前端热更新（Docker）
+
+在项目根目录运行 `docker compose -f docker-compose.frontend.dev.yml up -d --build`。
+前端运行在 http://localhost:3000，后端需要先启动。修改 `frontend/src`、
+`frontend/messages` 或 `frontend/public` 后，Next.js 会自动检测更新；首次打开页面
+会按需编译，可能需要等待。此配置不挂载 `.env.local`，前端 API 地址和后端地址由
+Compose 的环境变量提供。
+
+阶段性验收时，运行 `docker compose -f docker-compose.frontend.yml up -d --build`
+切换到正式构建；重新运行上面的开发命令即可切回热更新。这两个配置使用同一个
+前端容器和端口，不会修改后端数据库。依赖变更后需重新构建开发镜像。

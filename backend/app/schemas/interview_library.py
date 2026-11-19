@@ -2,8 +2,9 @@
 
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InputModel(BaseModel):
@@ -31,7 +32,23 @@ class ProjectUpdate(UpdateModel):
     job_description: str | None = Field(default=None, min_length=1, max_length=20000)
 
 
-class QuestionCreate(InputModel):
+class TagModel(InputModel):
+    tags: list[str] = Field(default_factory=list, max_length=30)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, tags):
+        result = []
+        for tag in tags:
+            tag = tag.strip().lstrip("#").strip()
+            if not tag or len(tag) > 50 or "\n" in tag or "\r" in tag:
+                raise ValueError("标签需为 1 到 50 个字符")
+            if tag not in result:
+                result.append(tag)
+        return result
+
+
+class QuestionCreate(TagModel):
     content: str = Field(min_length=1, max_length=5000)
     category: str = Field(min_length=1, max_length=100)
     source: str = Field(default="用户添加", min_length=1, max_length=255)
@@ -39,6 +56,13 @@ class QuestionCreate(InputModel):
 
 
 class QuestionUpdate(UpdateModel):
+    tags: list[str] | None = Field(default=None, max_length=30)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, tags):
+        return TagModel.validate_tags(tags) if tags is not None else tags
+
     content: str | None = Field(default=None, min_length=1, max_length=5000)
     category: str | None = Field(default=None, min_length=1, max_length=100)
     source: str | None = Field(default=None, min_length=1, max_length=255)
@@ -61,6 +85,7 @@ class FactUpdate(FactCreate):
 
 class SuggestQuestionsCreate(InputModel):
     fact_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    resume_id: UUID | None = None
 
 
 class ReadModel(BaseModel):
@@ -82,6 +107,7 @@ class FactRead(ReadModel):
 class QuestionRead(ReadModel):
     content: str
     category: str
+    tags: list[str] = Field(default_factory=list)
     source: str
     source_url: str | None
 
@@ -94,3 +120,26 @@ class AnswerVersionRead(ReadModel):
     source_session_id: UUID | None = None
     source_pair_index: int | None = None
     source_pair_snapshot: dict | None = None
+
+
+class ResumeRead(ReadModel):
+    project_id: UUID | None
+    title: str
+    filename: str
+    content: str
+
+
+class ResumeUpdate(InputModel):
+    title: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1, max_length=20000)
+    project_id: UUID | None = None
+
+
+class ImportedQuestion(TagModel):
+    content: str = Field(min_length=1, max_length=5000)
+    answer: str = Field(default="", max_length=20000)
+
+
+class QuestionImport(InputModel):
+    source: Literal["用户添加", "用户导入"] = "用户导入"
+    questions: list[ImportedQuestion] = Field(min_length=1, max_length=100)

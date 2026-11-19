@@ -9,14 +9,14 @@ async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
   const joined = path.join("/");
   const id = "[0-9a-fA-F-]{36}";
-  const library = new RegExp(`^(facts|projects|questions|search-runs)(/(${id}|suggest-questions|search-questions|search-runs|answers|sources|confirm))*$`);
+  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes)(/(${id}|suggest-questions|search-questions|search-runs|answers|sources|confirm|file|import|export))*$`);
   const sessions = new RegExp(`^sessions(/(${id}|extract|confirmed-pairs|review|save-pair|parse-document|history))?$`);
   if (!library.test(joined) && !sessions.test(joined) && joined !== "revise") {
     return NextResponse.json({ detail: "Not found" }, { status: 404 });
   }
   const target = joined === "revise" ? "interview-reviews/revise" : joined.startsWith("sessions") ? joined.replace(/^sessions/, "interview-sessions") : `interview-library/${joined}`;
   try {
-    const multipart = joined === "sessions/parse-document";
+    const multipart = joined === "sessions/parse-document" || (joined === "resumes" && request.method === "POST");
     const data = await backendFetch(`/api/v1/${target}${request.nextUrl.search}`, {
       method: request.method,
       headers: { Authorization: `Bearer ${token}` },

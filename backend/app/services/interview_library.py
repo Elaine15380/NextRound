@@ -2,10 +2,12 @@
 
 from uuid import UUID
 
+from sqlalchemy import select
+from sqlalchemy.orm import defer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume
 from app.repositories import interview_library as repo
 from app.schemas.interview_library import AnswerVersionCreate, FactCreate, ProjectCreate, ProjectUpdate, QuestionCreate, QuestionUpdate
 
@@ -13,6 +15,24 @@ from app.schemas.interview_library import AnswerVersionCreate, FactCreate, Proje
 class InterviewLibraryService:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def list_resumes(self, user_id: UUID, skip: int = 0, limit: int = 50):
+        query = (select(InterviewResume).options(defer(InterviewResume.file_data))
+                 .where(InterviewResume.user_id == user_id)
+                 .order_by(InterviewResume.created_at.desc(), InterviewResume.id.desc())
+                 .offset(skip).limit(limit))
+        return list((await self.db.execute(query)).scalars().all())
+
+    async def create_resume(self, user_id: UUID, values: dict):
+        if values["project_id"] is not None:
+            await self.get_project(user_id, values["project_id"])
+        return await repo.create(self.db, InterviewResume, user_id, values)
+
+    async def update_resume(self, user_id: UUID, item_id: UUID, data):
+        item = await self.require_owned(InterviewResume, user_id, item_id)
+        if data.project_id is not None:
+            await self.get_project(user_id, data.project_id)
+        return await repo.update(self.db, item, data.model_dump())
 
     async def create_fact(self, user_id: UUID, data: FactCreate):
         return await repo.create(self.db, InterviewFact, user_id, data.model_dump())
@@ -32,6 +52,10 @@ class InterviewLibraryService:
 
     async def get_project(self, user_id: UUID, item_id: UUID):
         return await self.require_owned(InterviewProject, user_id, item_id)
+
+    async def list_project_answers(self, user_id: UUID, project_id: UUID, skip: int = 0, limit: int = 50):
+        await self.get_project(user_id, project_id)
+        return await repo.list_owned(self.db, InterviewAnswerVersion, user_id, project_id=project_id, skip=skip, limit=limit)
 
     async def update_project(self, user_id: UUID, item_id: UUID, data: ProjectUpdate):
         item = await self.get_project(user_id, item_id)
