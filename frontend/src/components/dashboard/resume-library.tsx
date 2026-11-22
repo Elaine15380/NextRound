@@ -6,16 +6,15 @@ import { apiClient } from "@/lib/api-client";
 import { buttonVariants } from "@/components/ui/button";
 
 type Project = { id: string; company: string; position: string };
-type Resume = { id: string; title: string; content: string; filename: string; project_id: string | null; created_at: string };
+type Resume = { id: string; title: string; content: string; filename: string; project_id: string | null; project_ids: string[]; created_at: string };
 const primary = buttonVariants();
 const secondary = buttonVariants({ variant: "outline" });
 
 export function ResumeLibrary({ projects }: { projects: Project[] }) {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [selected, setSelected] = useState<Resume | null>(null);
-  const [previewUrl, setPreviewUrl] = useState("");
+  const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -29,25 +28,6 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
     setResumes(items);
   }
   useEffect(() => { load().catch(() => setError("无法读取简历，请稍后重试。")); }, []);
-  useEffect(() => {
-    let active = true;
-    let url = "";
-    setPreviewUrl("");
-    if (!selected) return;
-    setPreviewLoading(true);
-    apiClient.get<{ filename: string; base64: string }>(`/interview/resumes/${selected.id}/file`)
-      .then((result) => {
-        if (!active) return;
-        const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
-        const ext = result.filename.toLowerCase().split(".").pop();
-        const mime: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", txt: "text/plain", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
-        url = URL.createObjectURL(new Blob([bytes], { type: mime[ext || ""] || "application/octet-stream" }));
-        setPreviewUrl(url);
-      })
-      .catch(() => { if (active) setError("无法读取简历原文件，请稍后重试。"); })
-      .finally(() => { if (active) setPreviewLoading(false); });
-    return () => { active = false; if (url) URL.revokeObjectURL(url); };
-  }, [selected?.id]);
 
   async function upload(file: File) {
     if (file.size > 10 * 1024 * 1024) { setError("文件不能超过 10 MB。"); return; }
@@ -58,22 +38,20 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "上传失败，请稍后重试。");
       const saved = data as Resume;
-      setResumes((items) => [saved, ...items]); setSelected(saved);
+      setResumes((items) => [saved, ...items]); setSelected(saved); setSelectedProjects(saved.project_ids || []);
       setNotice("简历已保存，可在下方选择关联的面试项目。");
     } catch (e) { setError(e instanceof Error ? e.message : "上传失败，请稍后重试。"); }
     finally { setBusy(false); }
   }
-  async function associate(item: Resume, projectId: string) {
+  async function associate(item: Resume, projectIds: string[]) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const updated = await apiClient.put<Resume>(`/interview/resumes/${item.id}`, { title: item.title, content: item.content, project_id: projectId || null });
+      const updated = await apiClient.put<Resume>(`/interview/resumes/${item.id}`, { title: item.title, content: item.content, project_ids: projectIds });
       setResumes((items) => items.map((r) => r.id === updated.id ? updated : r));
-      setSelected(updated); setNotice("关联项目已更新。");
+      setSelected(updated); setSelectedProjects(updated.project_ids); setNotice("关联项目已更新。");
     } catch (e) { setError(e instanceof Error ? e.message : "关联项目失败，请重试。"); }
     finally { setBusy(false); }
   }
-  const extension = selected?.filename.toLowerCase().split(".").pop();
-  const isImage = ["png", "jpg", "jpeg", "webp", "gif"].includes(extension || "");
   return <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="font-semibold">我的简历</h2><p className="mt-1 text-sm text-muted-foreground">保存不同版本，按需关联面试项目。</p></div>
@@ -83,21 +61,31 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="mt-3 text-sm text-muted-foreground">{notice}</p>}
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{resumes.map((item) => {
-      const project = projects.find((p) => p.id === item.project_id);
-      return <button key={item.id} type="button" disabled={busy} aria-expanded={selected?.id === item.id} onClick={() => { setError(""); setNotice(""); setSelected(selected?.id === item.id ? null : item); }} className={`rounded-lg border p-4 text-left hover:border-foreground/40 ${selected?.id === item.id ? "border-foreground/50 bg-muted/40" : "border-border"}`}>
-        <span className="flex items-center gap-2 font-medium"><FileText size={16} />{item.title}</span>
-        <span className="mt-2 block text-xs text-muted-foreground">{project ? `${project.company} · ${project.position}` : item.project_id ? "关联项目不可用" : "未关联面试项目"}</span>
+      const linked = projects.filter((p) => (item.project_ids || []).includes(p.id));
+      return <button key={item.id} type="button" disabled={busy} aria-expanded={selected?.id === item.id} onClick={() => { setError(""); setNotice(""); setSelected(selected?.id === item.id ? null : item); setSelectedProjects(item.project_ids || []); }} className={`rounded-lg border p-4 text-left hover:border-foreground/40 ${selected?.id === item.id ? "border-foreground/50 bg-muted/40" : "border-border"}`}>
+        <span className="flex items-start gap-2 font-medium"><FileText size={16} className="mt-0.5 shrink-0" /><span className="break-all">{item.title}</span></span>
+        <span className="mt-3 inline-flex rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{linked.length ? `已关联 ${linked.length} 个岗位` : "未关联岗位"}</span>
       </button>;
     })}</div>
     {!resumes.length && <p className="mt-4 text-sm text-muted-foreground">还没有简历，上传后即可查看。</p>}
     {selected && <div className="mt-5 space-y-4 border-t border-border pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">{selected.title}</h3><p className="mt-1 text-xs text-muted-foreground">{selected.filename}</p></div><button className={secondary} onClick={() => setSelected(null)}>收起预览</button></div>
-      <label className="block text-sm">关联面试项目<select className="border-input mt-1 w-full rounded-md border bg-transparent px-3 py-2 text-sm" disabled={busy} value={selected.project_id || ""} onChange={(e) => void associate(selected, e.target.value)}><option value="">暂不关联</option>{selected.project_id && !projects.some((p) => p.id === selected.project_id) && <option value={selected.project_id}>关联项目不可用</option>}{projects.map((p) => <option key={p.id} value={p.id}>{p.company} · {p.position}</option>)}</select></label>
-      {previewLoading && <p role="status" className="text-sm text-muted-foreground">正在加载预览…</p>}
-      {previewUrl && extension === "pdf" && <iframe title="简历预览" src={`/api/interview/resumes/${selected.id}/preview`} className="h-[min(70vh,720px)] w-full rounded-lg border border-border" />}
-      {previewUrl && isImage && <img src={previewUrl} alt={`${selected.title}预览`} className="mx-auto max-h-[70vh] max-w-full rounded-lg border border-border object-contain" />}
-      {previewUrl && !isImage && extension !== "pdf" && <div className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-border p-4 text-sm"><p className="mb-3 text-xs text-muted-foreground">{extension === "docx" ? "Word 文件文字预览，排版可能不同；可下载原文件查看。" : "文字预览"}</p>{selected.content}</div>}
-      {previewUrl && <a className={secondary} href={previewUrl} download={selected.filename}>下载原文件</a>}
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">{selected.title}</h3><p className="mt-1 text-xs text-muted-foreground">{selected.filename}</p></div><div className="flex flex-wrap gap-2"><a className={primary} href={`/api/interview/resumes/${selected.id}/preview`} target="_blank" rel="noopener noreferrer">查看简历</a><button className={secondary} onClick={() => setSelected(null)}>收起</button></div></div>
+      <fieldset className="space-y-3 rounded-lg border border-border p-4" disabled={busy}>
+        <legend className="px-1 text-sm font-medium">关联面试项目</legend>
+        <p className="text-xs text-muted-foreground">可选择多个岗位；已关联其他简历的岗位不可选择。</p>
+        {(() => {
+          const occupied = new Set(resumes.filter((r) => r.id !== selected.id).flatMap((r) => r.project_ids || []));
+          const available = projects.filter((p) => !occupied.has(p.id));
+          const allSelected = available.length > 0 && available.every((p) => selectedProjects.includes(p.id));
+          return <>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allSelected} disabled={!available.length} onChange={() => setSelectedProjects(allSelected ? selectedProjects.filter((id) => !available.some((p) => p.id === id)) : [...new Set([...selectedProjects, ...available.map((p) => p.id)])])} />全选可用岗位</label>
+            <div className="grid gap-2 sm:grid-cols-2">{projects.map((p) => <label key={p.id} className={`flex items-center gap-2 rounded-md border border-border p-2 text-sm ${occupied.has(p.id) ? "text-muted-foreground opacity-50" : "cursor-pointer"}`}><input type="checkbox" disabled={occupied.has(p.id)} checked={selectedProjects.includes(p.id)} onChange={(e) => setSelectedProjects(e.target.checked ? [...selectedProjects, p.id] : selectedProjects.filter((id) => id !== p.id))} />{p.company} · {p.position}{occupied.has(p.id) && "（已关联其他简历）"}</label>)}</div>
+            {!projects.length && <p className="text-sm text-muted-foreground">还没有面试项目。</p>}
+            <button type="button" className={secondary} disabled={busy || JSON.stringify([...selectedProjects].sort()) === JSON.stringify([...(selected.project_ids || [])].sort())} onClick={() => void associate(selected, selectedProjects)}>保存关联</button>
+          </>;
+        })()}
+      </fieldset>
+
     </div>}
   </section>;
 }

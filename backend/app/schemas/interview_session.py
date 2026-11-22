@@ -13,6 +13,7 @@ class InputModel(BaseModel):
 class SessionCreate(InputModel):
     model_config = ConfigDict(str_strip_whitespace=False, extra="forbid")
     project_id: UUID
+    round_id: UUID | None = None
     title: str = Field(min_length=1, max_length=255)
     raw_transcript: str = Field(min_length=1, max_length=20000)
 
@@ -67,6 +68,7 @@ class SessionRead(BaseModel):
     title: str
     raw_transcript: str
     draft_pairs: list[TranscriptPair] | None
+    draft_pending: bool = False
     confirmed_pairs: list[TranscriptPair] | None
     review_result: SessionReview | None
     revision: int

@@ -13,9 +13,18 @@ from sqlalchemy.orm import Session
 from app.agents.interview_session import SessionReview, TranscriptDraft
 from app.api.deps import get_current_user, get_db_session
 from app.api.routes.v1.interview_review import get_review_model
-from app.api.routes.v1.interview_sessions import router
+from app.api.routes.v1.interview_sessions import _extraction_failure, router
 from app.core.exceptions import AppException
-from app.db.models.interview import InterviewAnswerVersion, InterviewProject, InterviewQuestion, InterviewSession, InterviewSessionHistory
+from app.db.models.interview import InterviewAnswerVersion, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewSession, InterviewSessionHistory
+
+
+class ExtractionErrorTest(unittest.TestCase):
+    def test_error_classification_does_not_expose_exception_text(self):
+        class APITimeoutError(Exception):
+            pass
+
+        self.assertIn("超时", _extraction_failure(APITimeoutError("private transcript")))
+        self.assertNotIn("private transcript", _extraction_failure(ValueError("private transcript")))
 
 
 class Adapter:
@@ -57,7 +66,7 @@ class InterviewSessionTest(unittest.IsolatedAsyncioTestCase):
         engine = create_engine("sqlite:///:memory:")
         metadata = MetaData()
         Table("users", metadata, Column("id", Uuid, primary_key=True))
-        for model in (InterviewProject, InterviewQuestion, InterviewAnswerVersion, InterviewSession, InterviewSessionHistory):
+        for model in (InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewAnswerVersion, InterviewSession, InterviewSessionHistory):
             model.__table__.to_metadata(metadata)
         metadata.create_all(engine)
         owner, other = uuid4(), uuid4()
@@ -94,9 +103,11 @@ class InterviewSessionTest(unittest.IsolatedAsyncioTestCase):
                 extracted = (await client.post(url + "/extract")).json()
                 self.assertEqual(extracted["raw_transcript"], raw)
                 self.assertIn("原文引用无法核实", extracted["draft_pairs"][0]["uncertainty"])
+                self.assertTrue(extracted["draft_pending"])
                 pair = {"question": "做过什么？", "answer": "做过访谈。", "source_excerpt": raw, "uncertainty": ""}
                 confirmed = await client.put(url + "/confirmed-pairs", json={"pairs": [pair], "expected_revision": extracted["revision"]})
                 self.assertEqual(confirmed.status_code, 200)
+                self.assertFalse(confirmed.json()["draft_pending"])
                 reviewed = await client.post(url + "/review")
                 self.assertEqual(reviewed.status_code, 200)
                 self.assertEqual(reviewed.json()["review_result"]["improvements"][0]["pair_index"], 0)

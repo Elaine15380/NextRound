@@ -1,0 +1,59 @@
+import { expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const backendFetch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/server-api", () => ({ backendFetch, BackendApiError: class extends Error {} }));
+import { GET, POST, PUT } from "./route";
+
+it("标签排序接口通过身份代理", async () => {
+  backendFetch.mockResolvedValue({ paths: [] });
+  const headers = { cookie: "access_token=test", "content-type": "application/json" };
+  const get = new NextRequest("http://localhost/api/interview/tags/order", { headers });
+  expect((await GET(get, { params: Promise.resolve({ path: ["tags", "order"] }) })).status).toBe(200);
+  const post = new NextRequest("http://localhost/api/interview/tags/reorder", { method: "POST", headers, body: JSON.stringify({ parent: "", paths: ["一", "二"] }) });
+  expect((await POST(post, { params: Promise.resolve({ path: ["tags", "reorder"] }) })).status).toBe(200);
+});
+
+it("岗位文字上下文通过身份代理", async () => {
+  backendFetch.mockResolvedValue({ job_description: "岗位要求" });
+  const id = "12345678-1234-1234-1234-123456789012";
+  const request = new NextRequest(`http://localhost/api/interview/projects/${id}/jd-context`, { headers: { cookie: "access_token=test" } });
+  expect((await GET(request, { params: Promise.resolve({ path: ["projects", id, "jd-context"] }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenCalledWith(`/api/v1/interview-library/projects/${id}/jd-context`, expect.objectContaining({ method: "GET" }));
+});
+
+it("标签重命名请求通过身份代理", async () => {
+  backendFetch.mockResolvedValue({ new_path: "项目/新" });
+  const body = JSON.stringify({ old_path: "项目/旧", new_name: "新" });
+  const request = new NextRequest("http://localhost/api/interview/tags/rename", { method: "POST", headers: { cookie: "access_token=test", "content-type": "application/json" }, body });
+  expect((await POST(request, { params: Promise.resolve({ path: ["tags", "rename"] }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenCalledWith("/api/v1/interview-library/tags/rename", expect.objectContaining({ method: "POST", body }));
+});
+
+it("无正文的面经检索请求可以转发", async () => {
+  backendFetch.mockResolvedValue({ sources: [] });
+  const id = "12345678-1234-1234-1234-123456789012";
+  const request = new NextRequest(`http://localhost/api/interview/projects/${id}/search-questions`, { method: "POST", headers: { cookie: "access_token=test" } });
+  const response = await POST(request, { params: Promise.resolve({ path: ["projects", id, "search-questions"] }) });
+  expect(response.status).toBe(200);
+  expect(backendFetch).toHaveBeenCalledWith(`/api/v1/interview-library/projects/${id}/search-questions`, expect.objectContaining({ method: "POST" }));
+});
+
+it("复盘问答整理及对话关联请求可通过代理", async () => {
+  backendFetch.mockResolvedValue({ ok: true });
+  const id = "12345678-1234-1234-1234-123456789012";
+  const context = { params: Promise.resolve({ path: ["sessions", id, "extract"] }) };
+  const request = new NextRequest(`http://localhost/api/interview/sessions/${id}/extract`, { method: "POST", headers: { cookie: "access_token=test" } });
+  expect((await POST(request, context)).status).toBe(200);
+  const linkRequest = new NextRequest(`http://localhost/api/interview/sessions/${id}/conversation`, { method: "PUT", headers: { cookie: "access_token=test", "content-type": "application/json" }, body: JSON.stringify({ conversation_id: id }) });
+  expect((await PUT(linkRequest, { params: Promise.resolve({ path: ["sessions", id, "conversation"] }) })).status).toBe(200);
+});
+
+it("小红书登录和搜索请求通过身份代理", async () => {
+  backendFetch.mockResolvedValue({ ok: true });
+  const id = "12345678-1234-1234-1234-123456789012";
+  const request = new NextRequest("http://localhost/api/interview/xiaohongshu/status", { method: "POST", headers: { cookie: "access_token=test" } });
+  expect((await POST(request, { params: Promise.resolve({ path: ["xiaohongshu", "status"] }) })).status).toBe(200);
+  const search = new NextRequest(`http://localhost/api/interview/projects/${id}/xiaohongshu-search`, { method: "POST", headers: { cookie: "access_token=test", "content-type": "application/json" }, body: JSON.stringify({ limit: 5 }) });
+  expect((await POST(search, { params: Promise.resolve({ path: ["projects", id, "xiaohongshu-search"] }) })).status).toBe(200);
+});

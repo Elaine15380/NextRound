@@ -76,10 +76,10 @@ class ApiClient {
       fetch(url, {
         ...fetchOptions,
         headers: {
-          "Content-Type": "application/json",
+          ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }),
           ...fetchOptions.headers,
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
 
     let response = await doFetch();

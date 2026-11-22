@@ -27,9 +27,13 @@ describe("简历 PDF 预览", () => {
     expect(await response.text()).toBe("%PDF-test");
     expect(mocks.fetch).toHaveBeenCalledWith(`/api/v1/interview-library/resumes/${id}/file`, expect.objectContaining({ headers: { Authorization: "Bearer test-token" } }));
   });
-  it("拒绝把其他格式当作 PDF 返回", async () => {
-    mocks.fetch.mockResolvedValueOnce({ filename: "resume.docx", base64: "" });
+  it("Word 文档提供安全的文字预览", async () => {
+    mocks.fetch.mockResolvedValueOnce({ filename: "resume.docx", base64: "", content: "<script>alert(1)</script>" });
     const request = new NextRequest(`http://localhost/api/interview/resumes/${id}/preview`, { headers: { cookie: "access_token=test-token" } });
-    expect((await GET(request, context)).status).toBe(415);
+    const response = await GET(request, context);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>");
   });
 });

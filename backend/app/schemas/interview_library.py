@@ -1,6 +1,6 @@
 """Input and output for the personal interview library."""
 
-from datetime import datetime
+from datetime import date as Date, datetime
 from uuid import UUID
 from typing import Literal
 
@@ -12,9 +12,17 @@ class InputModel(BaseModel):
 
 
 class ProjectCreate(InputModel):
+    resume_id: UUID | None = None
     company: str = Field(min_length=1, max_length=255)
     position: str = Field(min_length=1, max_length=255)
     job_description: str = Field(min_length=1, max_length=20000)
+
+
+class ProjectWithImagesCreate(InputModel):
+    resume_id: UUID | None = None
+    company: str = Field(min_length=1, max_length=255)
+    position: str = Field(min_length=1, max_length=255)
+    job_description: str = Field(default="", max_length=20000)
 
 
 class UpdateModel(InputModel):
@@ -95,9 +103,15 @@ class ReadModel(BaseModel):
 
 
 class ProjectRead(ReadModel):
+    jd_ocr_pending: bool = False
     company: str
     position: str
     job_description: str
+
+
+class ProjectImageRead(ReadModel):
+    filename: str
+    content_type: str
 
 
 class FactRead(ReadModel):
@@ -124,12 +138,14 @@ class AnswerVersionRead(ReadModel):
 
 class ResumeRead(ReadModel):
     project_id: UUID | None
+    project_ids: list[UUID] = Field(default_factory=list)
     title: str
     filename: str
     content: str
 
 
 class ResumeUpdate(InputModel):
+    project_ids: list[UUID] | None = Field(default=None, max_length=1000)
     title: str = Field(min_length=1, max_length=255)
     content: str = Field(min_length=1, max_length=20000)
     project_id: UUID | None = None
@@ -142,4 +158,43 @@ class ImportedQuestion(TagModel):
 
 class QuestionImport(InputModel):
     source: Literal["用户添加", "用户导入"] = "用户导入"
-    questions: list[ImportedQuestion] = Field(min_length=1, max_length=100)
+    questions: list[ImportedQuestion] = Field(min_length=1, max_length=500)
+
+
+class TimelineEntry(InputModel):
+    id: UUID
+    date: Date | None = None
+    event: str = Field(min_length=1, max_length=500)
+    notes: str = Field(default="", max_length=5000)
+
+
+class InterviewRound(InputModel):
+    id: UUID
+    name: str = Field(min_length=1, max_length=100)
+    date: Date | None = None
+    result: str = Field(default="", max_length=255)
+    questions: str = Field(default="", max_length=20000)
+    summary: str = Field(default="", max_length=20000)
+    session_id: UUID | None = None
+    conversation_id: UUID | None = None
+
+
+class InterviewRecord(InputModel):
+    result: str = Field(default="", max_length=255)
+    timeline: list[TimelineEntry] = Field(default_factory=list, max_length=200)
+    rounds: list[InterviewRound] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def unique_ids(self):
+        for items in (self.timeline, self.rounds):
+            if len({item.id for item in items}) != len(items):
+                raise ValueError("记录标识重复")
+        return self
+
+
+class InterviewRecordUpdate(InterviewRecord):
+    expected_revision: int = Field(ge=0)
+
+
+class InterviewRecordRead(InterviewRecord):
+    revision: int

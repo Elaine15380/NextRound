@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Annotated, Any, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -78,12 +79,26 @@ class LangGraphAssistant:
             }
             openai_kwargs["use_responses_api"] = True
             openai_kwargs["output_version"] = "responses/v1"
-        model = ChatOpenAI(
-            model=self.model_name,
-            temperature=self.temperature,
-            api_key=settings.OPENAI_API_KEY,
-            **openai_kwargs,
-        )
+        if self.model_name.startswith("deepseek-"):
+            api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+            if not api_key:
+                raise ValueError("复盘模型尚未配置，请先配置 DeepSeek API Key。")
+            model = ChatOpenAI(
+                model=self.model_name,
+                temperature=self.temperature,
+                api_key=api_key,
+                base_url="https://api.deepseek.com",
+                timeout=60,
+                max_retries=0,
+                extra_body={"thinking": {"type": "disabled"}},
+            )
+        else:
+            model = ChatOpenAI(
+                model=self.model_name,
+                temperature=self.temperature,
+                api_key=settings.OPENAI_API_KEY,
+                **openai_kwargs,
+            )
 
         return model.bind_tools(ALL_TOOLS)
 

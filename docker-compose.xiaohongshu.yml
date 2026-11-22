@@ -1,0 +1,15 @@
+# Optional local-only read-only MCP; shares the API container's loopback network.
+services:
+  interview-xiaohongshu:
+    build:
+      context: ./.local-tools/xiaohongshu-mcp-readonly
+      dockerfile: ../../search/xiaohongshu.Dockerfile
+    image: nextround-xiaohongshu-readonly:local
+    container_name: nextround_xiaohongshu_readonly
+    network_mode: "service:app"
+    volumes:
+      - ./.local-tools/xiaohongshu-data:/data
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - app

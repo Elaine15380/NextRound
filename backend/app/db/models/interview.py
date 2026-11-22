@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import JSON, ForeignKey, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -16,6 +16,19 @@ class InterviewProject(Base, TimestampMixin):
     company: Mapped[str] = mapped_column(String(255))
     position: Mapped[str] = mapped_column(String(255))
     job_description: Mapped[str] = mapped_column(Text)
+    interview_record: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    record_revision: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class InterviewProjectImage(Base, TimestampMixin):
+    __tablename__ = "interview_project_images"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_projects.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(50))
+    file_data: Mapped[bytes] = mapped_column(LargeBinary)
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class InterviewQuestion(Base, TimestampMixin):
@@ -26,8 +39,16 @@ class InterviewQuestion(Base, TimestampMixin):
     content: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(100))
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    sort_order: Mapped[int | None] = mapped_column(nullable=True)
     source: Mapped[str] = mapped_column(String(255), default="用户添加")
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class InterviewTagOrder(Base):
+    __tablename__ = "interview_tag_orders"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    paths: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class InterviewAnswerVersion(Base, TimestampMixin):
@@ -65,6 +86,12 @@ class InterviewResume(Base, TimestampMixin):
     file_data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+class InterviewResumeProject(Base):
+    __tablename__ = "interview_resume_projects"
+    resume_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_resumes.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_projects.id", ondelete="CASCADE"), primary_key=True, unique=True)
+
+
 class InterviewSession(Base, TimestampMixin):
     """Raw transcript and user-confirmed interpretation of an interview."""
 
@@ -76,6 +103,7 @@ class InterviewSession(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(255))
     raw_transcript: Mapped[str] = mapped_column(Text)
     draft_pairs: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    draft_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     confirmed_pairs: Mapped[list | None] = mapped_column(JSON, nullable=True)
     review_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     revision: Mapped[int] = mapped_column(default=0)

@@ -8,8 +8,8 @@ beforeEach(() => vi.clearAllMocks());
 
 it("按 Markdown 问题标题保留对应回答", () => {
   expect(parseQuestions("# 面试题\n## 自我介绍\n第一段\n第二段\n## 项目经历\n我的回答")).toEqual([
-    { content: "自我介绍", answer: "第一段\n第二段", tags: [] },
-    { content: "项目经历", answer: "我的回答", tags: [] },
+    { content: "自我介绍", answer: "第一段\n第二段", tags: ["面试题"] },
+    { content: "项目经历", answer: "我的回答", tags: ["面试题"] },
   ]);
   expect(parseQuestions("1. 自我介绍\n2、为什么转行？").map((q) => q.content)).toEqual(["自我介绍", "为什么转行？"]);
   expect(parseQuestions("问题：介绍项目\n回答：第一行\n第二行")).toEqual([{ content: "介绍项目", answer: "第一行\n第二行", tags: [] }]);
@@ -46,4 +46,31 @@ it("导入前展示并允许修改识别的问答，确认后才保存", async (
       { content: "项目经验", answer: "第二个回答", tags: [] },
     ],
   }));
+});
+
+
+it("按文档层级识别问题并保留每题的父级路径标签", () => {
+  const text = "# 自我介绍\n这里是回答\n# 项目类问题\n## 美团医药流量治理\n### 项目介绍\n第一段\n\n第二段\n### 难点是什么？\n具体回答\n## 另一个项目\n### 项目介绍\n其他回答\n# 模拟面试问题list\n1. 第一题？\n2. 第二题？\n## 专题\n### 专题问题\n答案";
+  expect(parseQuestions(text)).toEqual([
+    { content: "自我介绍", answer: "这里是回答", tags: ["自我介绍"] },
+    { content: "项目介绍", answer: "第一段\n\n第二段", tags: ["项目类问题/美团医药流量治理"] },
+    { content: "难点是什么？", answer: "具体回答", tags: ["项目类问题/美团医药流量治理"] },
+    { content: "项目介绍", answer: "其他回答", tags: ["项目类问题/另一个项目"] },
+    { content: "第一题？", answer: "", tags: ["模拟面试问题list"] },
+    { content: "第二题？", answer: "", tags: ["模拟面试问题list"] },
+    { content: "专题问题", answer: "答案", tags: ["模拟面试问题list/专题"] },
+  ]);
+});
+
+it("确认导入时保留每题识别的标签并合并公共标签", async () => {
+  api.post.mockResolvedValue([]);
+  render(<QuestionLibraryTools onChanged={vi.fn().mockResolvedValue(undefined)} />);
+  fireEvent.click(screen.getByRole("button", { name: "导入问题" }));
+  const file = new File([""], "questions.md", { type: "text/markdown" });
+  Object.defineProperty(file, "text", { value: async () => "# 项目类问题\n## 美团医药流量治理\n### 项目介绍\n回答" });
+  fireEvent.change(screen.getByLabelText("选择文件"), { target: { files: [file] } });
+  expect(await screen.findByLabelText("问题 1 标签（逗号分隔）")).toHaveValue("项目类问题/美团医药流量治理");
+  fireEvent.change(screen.getByLabelText("额外添加到所有问题的标签（可选，逗号分隔）"), { target: { value: "已整理" } });
+  fireEvent.click(screen.getByRole("button", { name: "确认导入 1 道问题" }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/interview/questions/import", { source: "用户导入", questions: [{ content: "项目介绍", answer: "回答", tags: ["项目类问题/美团医药流量治理", "已整理"] }] }));
 });

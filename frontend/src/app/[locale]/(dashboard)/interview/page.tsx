@@ -1,22 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   BookOpen,
   BriefcaseBusiness,
-  ClipboardList,
   LayoutDashboard,
+  GripVertical,
   Plus,
   Sparkles,
   UserRound,
 } from "lucide-react";
+import { XiaohongshuSearch } from "@/components/dashboard/xiaohongshu-search";
+import { JobDescriptionField } from "@/components/dashboard/job-description-field";
+import { JobDescription } from "@/components/dashboard/job-description";
+import { InterviewRecord } from "@/components/dashboard/interview-record";
+import { QuestionDocument } from "@/components/dashboard/question-document";
 import { QuestionLibraryTools } from "@/components/dashboard/question-library-tools";
 import { ResumeLibrary } from "@/components/dashboard/resume-library";
 import { buttonVariants } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
+import { ANSWER_DRAFT_KEY, ANSWER_OPTIMIZATION_KEY, type AnswerOptimization } from "@/lib/answer-optimization-chat";
+import { useOutlineDragScroll } from "@/lib/outline-drag-scroll";
 
-type Project = { id: string; company: string; position: string; job_description: string };
-type Resume = { id: string; title: string; project_id: string | null };
+type Project = { id: string; company: string; position: string; job_description: string; jd_ocr_pending?: boolean };
+type Resume = { id: string; title: string; project_id: string | null; project_ids: string[] };
 type Question = { id: string; content: string; category: string; source: string; tags?: string[] };
 type Answer = {
   id: string;
@@ -38,13 +46,7 @@ type Session = {
   raw_transcript: string;
   revision: number;
   draft_pairs: Pair[] | null;
-  confirmed_pairs: Pair[] | null;
-  review_result: Review | null;
-};
-type SessionHistory = {
-  id: string;
-  revision: number;
-  created_at: string;
+  draft_pending?: boolean;
   confirmed_pairs: Pair[] | null;
   review_result: Review | null;
 };
@@ -60,7 +62,6 @@ type SearchRun = {
   questions: { questions: Candidate[] };
   message: string;
 };
-type Revision = { revised_answer: string; revision_notes: string[]; facts_to_confirm: string[] };
 type QuestionSource = { url: string; title: string; evidence: string };
 type View = "home" | "projects" | "questions" | "facts";
 const input =
@@ -68,6 +69,7 @@ const input =
 const primary = buttonVariants();
 const secondary = buttonVariants({ variant: "outline" });
 const card = "border-border bg-card rounded-xl border p-4 sm:p-5";
+const UNTAGGED = "\u0000untagged";
 
 async function all<T>(path: string): Promise<T[]> {
   const result: T[] = [];
@@ -84,21 +86,26 @@ export default function InterviewPage() {
   const [view, setView] = useState<View>("home");
   const [projects, setProjects] = useState<Project[]>([]);
   const [resumes, setResumes] = useState<Resume[]>([]);
-  const [selectedResume, setSelectedResume] = useState("");
+  const [newProjectResume, setNewProjectResume] = useState("");
+  const [resumesLoading, setResumesLoading] = useState(false);
+  const [resumesError, setResumesError] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Answer[]>([]);
+  const [libraryAnswers, setLibraryAnswers] = useState<Answer[]>([]);
+  const [libraryAnswersLoading, setLibraryAnswersLoading] = useState(false);
+  const [libraryAnswersError, setLibraryAnswersError] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState(false);
   const [projectAnswers, setProjectAnswers] = useState<Answer[]>([]);
   const [projectAnswersLoading, setProjectAnswersLoading] = useState(false);
   const [projectAnswersError, setProjectAnswersError] = useState(false);
   const [questionSources, setQuestionSources] = useState<QuestionSource[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [recordDirty, setRecordDirty] = useState(false);
+  const [jdDirty, setJdDirty] = useState(false);
+  const [jdImages, setJdImages] = useState<File[]>([]);
   const [creatingProject, setCreatingProject] = useState(false);
   const [questionId, setQuestionId] = useState("");
-  const [attachQuestionId, setAttachQuestionId] = useState("");
-  const [session, setSession] = useState<Session | null>(null);
-  const [history, setHistory] = useState<SessionHistory[]>([]);
-  const [pairs, setPairs] = useState<Pair[]>([]);
   const [projectTab, setProjectTab] = useState<"job" | "prepare" | "review">("job");
   const [company, setCompany] = useState("");
   const [position, setPosition] = useState("");
@@ -106,28 +113,83 @@ export default function InterviewPage() {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [searchRun, setSearchRun] = useState<SearchRun | null>(null);
   const [newQuestion, setNewQuestion] = useState("");
-  const [category, setCategory] = useState("通用");
+  const [newQuestionTags, setNewQuestionTags] = useState("");
   const [filter, setFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
+  const [collapsedTags, setCollapsedTags] = useState<string[]>([]);
+  const [renamingTag, setRenamingTag] = useState("");
+  const [renamedTag, setRenamedTag] = useState("");
+  const [draggedQuestion, setDraggedQuestion] = useState("");
+  const [draggedTag, setDraggedTag] = useState("");
+  const [dropTarget, setDropTarget] = useState<{ kind: "tag" | "question"; key: string; position: "before" | "after" } | null>(null);
+  const outlineRef = useRef<HTMLDivElement>(null);
+  useOutlineDragScroll(Boolean(draggedTag || draggedQuestion), outlineRef);
+  const [tagOrder, setTagOrder] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
+  const [managingTags, setManagingTags] = useState(false);
+  const [tagSuggestionsOpen, setTagSuggestionsOpen] = useState(false);
+  const [tagSuggestionIndex, setTagSuggestionIndex] = useState(-1);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [questionTitle, setQuestionTitle] = useState("");
+  const [selectedAnswerId, setSelectedAnswerId] = useState("");
   const [draft, setDraft] = useState("");
   const [answerDirty, setAnswerDirty] = useState(false);
+  const answerRef = useRef<HTMLTextAreaElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const [notes, setNotes] = useState("");
   const [versionTitle, setVersionTitle] = useState("基础版");
-  const [revision, setRevision] = useState<Revision | null>(null);
-  const [transcript, setTranscript] = useState("");
-  const [sessionTitle, setSessionTitle] = useState("面试复盘");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [messageIsSuccess, setMessageIsSuccess] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const project = projects.find((p) => p.id === projectId);
   const question = questions.find((q) => q.id === questionId);
-  const allTags = [...new Set(questions.flatMap((q) => q.tags || []))].sort((a, b) => a.localeCompare(b));
-  const filteredQuestions = questions.filter((q) => `${q.content} ${q.category} ${(q.tags || []).join(" ")}`.toLowerCase().includes(filter.toLowerCase()) && (!tagFilter || (q.tags || []).includes(tagFilter)));
+  const tagPaths = [...new Set(questions.flatMap((q) => (q.tags || []).flatMap((tag) => {
+    const segments = tag.split("/");
+    return segments.map((_, index) => segments.slice(0, index + 1).join("/"));
+  })))].filter(Boolean);
+  const tagsByParent = new Map<string, string[]>();
+  for (const tag of tagPaths) { const parent = tag.includes("/") ? tag.slice(0, tag.lastIndexOf("/")) : ""; tagsByParent.set(parent, [...(tagsByParent.get(parent) || []), tag]); }
+  const tagRanks = new Map(tagOrder.map((tag, index) => [tag, index]));
+  for (const siblings of tagsByParent.values()) siblings.sort((a, b) => (tagRanks.get(a) ?? Infinity) - (tagRanks.get(b) ?? Infinity) || a.localeCompare(b));
+  const allTags: string[] = [];
+  function appendTags(parent: string) { for (const tag of tagsByParent.get(parent) || []) { allTags.push(tag); appendTags(tag); } }
+  appendTags("");
+  const tagSuggestions = allTags.filter((tag) => !(question?.tags || []).includes(tag) && tag.toLocaleLowerCase().includes(tagInput.trim().replace(/^#+/, "").toLocaleLowerCase()));
+  const outlineQuestions = questions.filter((q) => `${q.content} ${q.category} ${(q.tags || []).join(" ")}`.toLowerCase().includes(filter.toLowerCase()));
+  const filteredQuestions = outlineQuestions.filter((q) => !tagFilter || (tagFilter === UNTAGGED ? !(q.tags || []).length : (q.tags || []).some((tag) => tag === tagFilter || tag.startsWith(`${tagFilter}/`))));
   const questionIndex = filteredQuestions.findIndex((q) => q.id === questionId);
-  const pairsDirty = JSON.stringify(pairs) !== JSON.stringify(session?.confirmed_pairs || []);
+
+  useEffect(() => {
+    if (view !== "questions") return;
+    let active = true;
+    void apiClient.get<{ paths: string[] }>("/interview/tags/order").then((result) => { if (active && Array.isArray(result.paths)) setTagOrder(result.paths); }).catch(() => { if (active) setError("无法读取标签顺序，请刷新后重试。"); });
+    return () => { active = false; };
+  }, [view]);
+
+  useLayoutEffect(() => {
+    const textarea = answerRef.current;
+    if (!textarea) return;
+    const resize = () => {
+      textarea.style.height = "auto";
+      if (textarea.scrollHeight) textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [draft, editingQuestion, questionId, view]);
+
+  useEffect(() => { setMessage(""); setError(""); }, [view]);
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => setError(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
+  useEffect(() => {
+    if (!message || !messageIsSuccess) return;
+    const timer = window.setTimeout(() => setMessage(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [message, messageIsSuccess]);
 
   const refresh = useCallback(async () => {
     const [p, q] = await Promise.all([
@@ -137,6 +199,19 @@ export default function InterviewPage() {
     setProjects(p);
     setQuestions(q);
   }, []);
+  const loadLibraryAnswers = useCallback(async () => {
+    setLibraryAnswersLoading(true);
+    setLibraryAnswersError(false);
+    try { setLibraryAnswers(await all<Answer>("/interview/answers")); }
+    catch { setLibraryAnswersError(true); }
+    finally { setLibraryAnswersLoading(false); }
+  }, []);
+  useEffect(() => {
+    if (view === "questions") {
+      void loadLibraryAnswers();
+      void refresh().catch(() => setError("无法刷新问题库，请稍后重试。"));
+    }
+  }, [view, loadLibraryAnswers, refresh]);
   useEffect(() => {
     refresh()
       .catch(() => setError("加载失败，请检查登录状态并重试。"))
@@ -152,6 +227,8 @@ export default function InterviewPage() {
           : "home",
       );
       setProjectId(params.get("project") || "");
+      const restoredQuestion = params.get("question");
+      if (requested === "questions" && restoredQuestion) { setQuestionId(restoredQuestion); setEditingQuestion(true); }
     }
     restoreLocation();
     window.addEventListener("popstate", restoreLocation);
@@ -162,7 +239,13 @@ export default function InterviewPage() {
     setAnswers([]);
     setQuestionSources([]);
     setDraft("");
-    setRevision(null);
+    setSelectedAnswerId("");
+    if (questionId) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(`${ANSWER_DRAFT_KEY}:${questionId}`) || "null") as AnswerOptimization | null;
+        if (saved?.questionId === questionId && saved.dirty) { setDraft(saved.answer); setVersionTitle(saved.versionTitle); setSelectedAnswerId(saved.selectedAnswerId); setProjectId(saved.projectId); setAnswerDirty(true); }
+      } catch { /* A missing or invalid local draft does not block the editor. */ }
+    }
     if (questionId) {
       all<Answer>(`/interview/questions/${questionId}/answers`)
         .then((items) => {
@@ -188,17 +271,12 @@ export default function InterviewPage() {
     let active = true;
     setSessions([]);
     setProjectAnswers([]);
-    setSelectedResume("");
     setResumes([]);
     setProjectAnswersError(false);
     setProjectAnswersLoading(Boolean(projectId));
-    setSession(null);
-    setPairs([]);
     setSuggestions([]);
     setSearchRun(null);
-    setRevision(null);
     if (projectId) {
-      all<Resume>("/interview/resumes").then((items) => { if (active) setResumes(items); }).catch(() => { if (active) setError("无法读取简历版本。"); });
       all<Session>(`/interview/sessions?project_id=${projectId}`)
         .then((items) => {
           if (active) setSessions(items);
@@ -222,13 +300,24 @@ export default function InterviewPage() {
     };
   }, [projectId]);
 
+  useEffect(() => {
+    if (view !== "projects" || !((projectId && projectTab === "prepare") || (!projectId && creatingProject))) return;
+    let active = true;
+    setResumesLoading(true); setResumesError(false);
+    all<Resume>("/interview/resumes")
+      .then((items) => { if (active) setResumes(items); })
+      .catch(() => { if (active) setResumesError(true); })
+      .finally(() => { if (active) setResumesLoading(false); });
+    return () => { active = false; };
+  }, [view, projectTab, projectId, creatingProject]);
+
   async function run(fn: () => Promise<void>, success?: string) {
     setBusy(true);
     setError("");
     setMessage("");
     try {
       await fn();
-      if (success) setMessage(success);
+      if (success) { setMessageIsSuccess(true); setMessage(success); }
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败，请重试。");
     } finally {
@@ -236,6 +325,12 @@ export default function InterviewPage() {
     }
   }
   function navigate(next: View, selectedProject = projectId) {
+    if (view === "questions" && next !== "questions" && editingQuestion && (answerDirty || (editingTitle && questionTitle !== question?.content)) && !window.confirm("当前问题或回答有未保存的修改，确定离开吗？")) return false;
+    if (view === "projects" && (recordDirty || jdDirty) && (next !== "projects" || selectedProject !== projectId)) {
+      if (!window.confirm("面试记录或岗位描述有未保存的修改，确定离开吗？")) return false;
+      setRecordDirty(false);
+      setJdDirty(false);
+    }
     const params = new URLSearchParams(window.location.search);
     if (next === "home") params.delete("view");
     else params.set("view", next);
@@ -244,6 +339,7 @@ export default function InterviewPage() {
     const query = params.toString();
     window.history.pushState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     setView(next);
+    return true;
   }
   function selectProjectContext(id: string) {
     setProjectId(id);
@@ -259,60 +355,116 @@ export default function InterviewPage() {
     setProjectTab("job");
     navigate("projects", id);
   }
-  function selectQuestion(id: string) {
-    if (id === questionId) return;
-    if (answerDirty && !window.confirm("当前回答有未保存的修改，确定切换问题吗？")) return;
+  function selectQuestion(id: string, outlineTag?: string) {
+    if (id === questionId) { setEditingQuestion(true); return; }
+    if ((answerDirty || (editingTitle && questionTitle !== question?.content)) && !window.confirm("当前问题或回答有未保存的修改，确定切换问题吗？")) return;
+    if (outlineTag !== undefined && !filteredQuestions.some((item) => item.id === id)) setTagFilter(outlineTag);
     setAnswerDirty(false);
-    setNotes("");
     setVersionTitle("基础版");
     setQuestionId(id);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("question")) { url.searchParams.set("question", id); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); }
+    setEditingQuestion(true);
     setTagInput("");
+    setManagingTags(false);
+    setTagSuggestionsOpen(false);
+    setEditingTitle(false);
+  }
+  function showDocument(nextTag = tagFilter) {
+    if (editingQuestion && (answerDirty || (editingTitle && questionTitle !== question?.content)) && !window.confirm("当前问题或回答有未保存的修改，确定返回阅读视图吗？")) return;
+    setAnswerDirty(false);
+    setEditingTitle(false);
+    setEditingQuestion(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("question")) { url.searchParams.delete("question"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); }
+    setTagFilter(nextTag);
   }
   async function updateQuestionTags(item: Question, tags: string[]) {
     await run(async () => {
       const updated = await apiClient.patch<Question>(`/interview/questions/${item.id}`, { tags });
       setQuestions((items) => items.map((q) => q.id === item.id ? updated : q));
       setTagInput("");
+      setTagSuggestionsOpen(false);
+      setTagSuggestionIndex(-1);
     }, "标签已保存。");
   }
-  function selectSession(item: Session) {
-    setSession(item);
-    setPairs(item.confirmed_pairs || item.draft_pairs || []);
-    setHistory([]);
-    setAttachQuestionId("");
+  async function renameTag(path: string) {
+    const name = renamedTag.trim();
+    if (!name || name.includes("/") || name.startsWith("#")) {
+      setError("标签名称不能为空，且不能包含斜杠或以 # 开头。");
+      return;
+    }
+    await run(async () => {
+      const result = await apiClient.post<{ new_path: string }>("/interview/tags/rename", { old_path: path, new_name: name });
+      await refresh();
+      setTagFilter((current) => current === path || current.startsWith(`${path}/`) ? result.new_path + current.slice(path.length) : current);
+      setCollapsedTags((current) => current.map((tag) => tag === path || tag.startsWith(`${path}/`) ? result.new_path + tag.slice(path.length) : tag));
+      setTagOrder((current) => [...new Set(current.map((tag) => tag === path || tag.startsWith(`${path}/`) ? result.new_path + tag.slice(path.length) : tag))]);
+      setRenamingTag("");
+      setRenamedTag("");
+    }, "标签已重命名。");
   }
-  async function reloadSessions() {
-    if (projectId) setSessions(await all<Session>(`/interview/sessions?project_id=${projectId}`));
+  async function moveTag(source: string, target: string, position: "before" | "after") {
+    const parent = source.includes("/") ? source.slice(0, source.lastIndexOf("/")) : "";
+    const targetParent = target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : "";
+    if (source === target || parent !== targetParent) return;
+    const siblings = [...(tagsByParent.get(parent) || [])];
+    const sourceIndex = siblings.indexOf(source);
+    if (sourceIndex < 0 || !siblings.includes(target)) return;
+    siblings.splice(sourceIndex, 1);
+    siblings.splice(siblings.indexOf(target) + (position === "after" ? 1 : 0), 0, source);
+    await run(async () => { const result = await apiClient.post<{ paths: string[] }>("/interview/tags/reorder", { parent, paths: siblings }); setTagOrder(result.paths); }, "标签顺序已保存。");
+  }
+  async function moveQuestion(questionId: string, targetId: string, position: "before" | "after") {
+    if (questionId === targetId) return;
+    await run(async () => {
+      await apiClient.post("/interview/questions/reorder", { question_id: questionId, target_id: targetId, position });
+      await refresh();
+    }, "问题顺序已保存。");
+  }
+  function openAnswerOptimization(item: Question) {
+    const context: AnswerOptimization = { questionId: item.id, question: item.content, answer: draft, versionTitle, selectedAnswerId, projectId, company: project?.company || "", position: project?.position || "", jobDescription: project?.job_description || "", dirty: answerDirty };
+    try {
+      const data = JSON.stringify(context);
+      sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, data);
+      if (answerDirty) sessionStorage.setItem(`${ANSWER_DRAFT_KEY}:${item.id}`, data);
+      else sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${item.id}`);
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", "questions");
+      url.searchParams.set("question", item.id);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      window.location.assign("/chat?optimize_answer=1");
+    } catch {
+      setError("无法暂存当前回答，请先保存版本后重试。");
+    }
+  }
+  function outlineQuestion(q: Question, group: Question[], tag: string) {
+    const groupIndex = group.findIndex((item) => item.id === q.id);
+    const index = questions.findIndex((item) => item.id === q.id);
+    const rowKey = `${tag}\u0001${q.id}`;
+    const target = dropTarget?.kind === "question" && dropTarget.key === rowKey ? dropTarget.position : null;
+    return <div key={q.id} className={`flex min-w-0 items-center rounded-md border-y-2 transition-colors duration-150 ${draggedQuestion === q.id ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { if (draggedQuestion && draggedQuestion !== q.id) { event.preventDefault(); const sourceIndex = questions.findIndex((item) => item.id === draggedQuestion); const position = sourceIndex < index ? "after" : "before"; setDropTarget((current) => current?.kind === "question" && current.key === rowKey && current.position === position ? current : { kind: "question", key: rowKey, position }); } }} onDrop={(event) => { event.preventDefault(); const source = draggedQuestion; setDraggedQuestion(""); setDropTarget(null); const sourceIndex = questions.findIndex((item) => item.id === source); if (sourceIndex >= 0) void moveQuestion(source, q.id, sourceIndex < index ? "after" : "before"); }}>
+      <button type="button" draggable={!busy} disabled={busy} aria-label={`调整问题顺序：${q.content}`} title="拖动调整顺序；也可使用上下方向键" className="cursor-grab touch-none p-1 text-muted-foreground active:cursor-grabbing" onDragStart={(event) => { setDraggedQuestion(q.id); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", q.id); }} onDragEnd={() => { setDraggedQuestion(""); setDropTarget(null); }} onKeyDown={(event) => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const up = event.key === "ArrowUp"; const target = group[groupIndex + (up ? -1 : 1)]; if (target) void moveQuestion(q.id, target.id, up ? "before" : "after"); }}><GripVertical size={15} /></button>
+      <button type="button" onClick={() => selectQuestion(q.id, tag)} title={q.content} className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-sm ${editingQuestion && questionId === q.id ? "bg-foreground/5 font-medium" : "hover:bg-accent"}`}>{q.content}</button>
+    </div>;
   }
   async function addQuestion(content: string, source = "用户添加") {
     const saved = await apiClient.post<Question>("/interview/questions", {
       content,
-      category,
+      category: "通用",
+      tags: [...new Set(newQuestionTags.split(/[,，\n]/).map((tag) => tag.trim().replace(/^#+/, "").trim()).filter(Boolean))],
       source,
     });
     await refresh();
     setQuestionId(saved.id);
+    setEditingQuestion(true);
     setNewQuestion("");
+    setNewQuestionTags("");
     navigate("questions");
   }
-  async function upload(file: File) {
-    if (file.size > 10 * 1024 * 1024) throw new Error("文件不能超过 10 MB。");
-    const form = new FormData();
-    form.set("file", file);
-    const response = await fetch("/api/interview/sessions/parse-document", {
-      method: "POST",
-      body: form,
-    });
-    const data = await response.json();
-    if (!response.ok)
-      throw new Error(typeof data.detail === "string" ? data.detail : "文件解析失败。");
-    setTranscript(data.text);
-    setMessage(data.message);
-  }
-
   const nav = [
     { id: "home" as View, label: "工作台", icon: LayoutDashboard },
-    { id: "projects" as View, label: "面试项目", icon: BriefcaseBusiness },
+    { id: "projects" as View, label: "面试记录", icon: BriefcaseBusiness },
     { id: "questions" as View, label: "问题库", icon: BookOpen },
     { id: "facts" as View, label: "我的简历", icon: UserRound },
   ];
@@ -339,7 +491,10 @@ export default function InterviewPage() {
             role="alert"
             className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
           >
-            {error}
+            <div className="flex items-start justify-between gap-3">
+              <span>{error}</span>
+              <button type="button" className="shrink-0 underline" aria-label="关闭错误提示" onClick={() => setError("")}>关闭</button>
+            </div>
           </div>
         )}
         {message && (
@@ -347,7 +502,10 @@ export default function InterviewPage() {
             role="status"
             className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm"
           >
-            {message}
+            <div className="flex items-start justify-between gap-3">
+              <span>{message}</span>
+              <button type="button" className="shrink-0 underline" aria-label="关闭提示" onClick={() => setMessage("")}>关闭</button>
+            </div>
           </div>
         )}
         {loading && (
@@ -423,6 +581,7 @@ export default function InterviewPage() {
                           className="block w-full border-b border-border py-2 text-left text-sm last:border-0"
                           onClick={() => {
                             setQuestionId(q.id);
+                            setEditingQuestion(true);
                             navigate("questions");
                           }}
                         >
@@ -456,13 +615,14 @@ export default function InterviewPage() {
             )}
             {view === "projects" && (
               <>
-                {projectId && (
+                {projectId && !project && (
                   <div className="flex justify-end">
                     <button
                       className={secondary}
                       onClick={() => {
+                        if (!navigate("projects", "")) return;
+                        setRecordDirty(false);
                         setProjectId("");
-                        navigate("projects", "");
                       }}
                     >
                       返回项目列表
@@ -518,30 +678,37 @@ export default function InterviewPage() {
                           />
                         </label>
                       </div>
-                      <label className="mt-3 block text-sm">
-                        岗位描述
-                        <textarea
-                          className={`${input} mt-1`}
-                          rows={5}
-                          maxLength={20000}
-                          value={jd}
-                          onChange={(e) => setJd(e.target.value)}
-                        />
+                      <label className="mt-3 block text-sm">关联简历（可选）
+                        <select className={`${input} mt-1`} value={newProjectResume} disabled={resumesLoading || resumesError} onChange={(e) => setNewProjectResume(e.target.value)}>
+                          <option value="">暂不关联</option>
+                          {resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.title}</option>)}
+                        </select>
                       </label>
+                      {resumesLoading && <p className="mt-1 text-xs text-muted-foreground">正在加载简历…</p>}
+                      {resumesError && <p role="alert" className="mt-1 text-sm text-destructive">简历列表加载失败，请收起并重新打开表单重试。</p>}
+                      <JobDescriptionField value={jd} onChange={setJd} images={jdImages} onImagesChange={setJdImages} disabled={busy} />
                       <button
                         className={`${primary} mt-3`}
-                        disabled={busy || !company.trim() || !position.trim() || !jd.trim()}
+                        disabled={busy || !company.trim() || !position.trim() || (!jd.trim() && !jdImages.length)}
                         onClick={() =>
                           run(async () => {
-                            const item = await apiClient.post<Project>("/interview/projects", {
-                              company,
-                              position,
-                              job_description: jd,
-                            });
-                            await refresh();
+                            let item: Project;
+                            if (jdImages.length) {
+                              const form = new FormData();
+                              form.set("company", company); form.set("position", position); form.set("job_description", jd);
+                              if (newProjectResume) form.set("resume_id", newProjectResume);
+                              jdImages.forEach((image) => form.append("files", image));
+                              item = await apiClient.post<Project>("/interview/projects/with-images", form);
+                            } else {
+                              item = await apiClient.post<Project>("/interview/projects", { company, position, job_description: jd, resume_id: newProjectResume || null });
+                            }
+                            setProjects((items) => [item, ...items.filter((p) => p.id !== item.id)]);
+                            if (item.jd_ocr_pending) setError("项目和图片已保存，但部分图片文字识别失败；使用岗位信息时会重试。");
                             setCompany("");
                             setPosition("");
                             setJd("");
+                            setJdImages([]);
+                            setNewProjectResume("");
                             setCreatingProject(false);
                             setProjectId(item.id);
                             navigate("projects", item.id);
@@ -555,19 +722,26 @@ export default function InterviewPage() {
                 ) : (
                   <>
                     <div className={card}>
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-11 w-11 place-items-center rounded-xl bg-foreground/5 text-lg font-bold text-foreground">
-                          {project.company.slice(0, 1)}
-                        </span>
-                        <div>
-                          <h2 className="text-lg font-semibold">{project.position}</h2>
-                          <p className="text-sm text-muted-foreground">{project.company}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-foreground/5 text-lg font-bold text-foreground">
+                            {project.company.slice(0, 1)}
+                          </span>
+                          <div className="min-w-0">
+                            <h2 className="text-lg font-semibold">{project.position}</h2>
+                            <p className="text-sm text-muted-foreground">{project.company}</p>
+                          </div>
                         </div>
+                        <button className={secondary} onClick={() => {
+                          if (!navigate("projects", "")) return;
+                          setRecordDirty(false);
+                          setProjectId("");
+                        }}>返回项目列表</button>
                       </div>
                       <nav className="mt-5 flex gap-5 border-b border-border">
                         {(
                           [
-                            { id: "job", name: "岗位信息" },
+                            { id: "job", name: "面试记录" },
                             { id: "prepare", name: "准备问题" },
                             { id: "review", name: "面试复盘" },
                           ] as const
@@ -575,24 +749,21 @@ export default function InterviewPage() {
                           <button
                             key={tab.id}
                             className={`border-b-2 pb-3 text-sm ${projectTab === tab.id ? "border-brand font-semibold text-foreground" : "border-transparent text-muted-foreground"}`}
-                            onClick={() => setProjectTab(tab.id)}
+                            onClick={() => { if (tab.id !== projectTab && (recordDirty || jdDirty) && !window.confirm("面试记录或岗位描述有未保存的修改，确定离开吗？")) return; setRecordDirty(false); setJdDirty(false); setProjectTab(tab.id); }}
                           >
                             {tab.name}
                           </button>
                         ))}
                       </nav>
-                      {projectTab === "job" && (
-                        <div className="pt-5">
-                          <h3 className="font-semibold">岗位描述</h3>
-                          <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
-                            {project.job_description}
-                          </p>
-                        </div>
-                      )}
+                      {projectTab === "job" && <div>
+                        <JobDescription key={`jd-${project.id}`} project={project} onDirtyChange={setJdDirty} onSaved={(updated) => setProjects((items) => items.map((item) => item.id === updated.id ? updated : item))} />
+                        <InterviewRecord mode="record" key={project.id} projectId={project.id} sessions={sessions} onDirtyChange={setRecordDirty} onOpenReview={() => setProjectTab("review")} />
+                      </div>}
                       {projectTab === "prepare" && (
                         <div className="space-y-4 pt-5">
-                          <div className="border-border rounded-lg border p-4">
-                            <h3 className="font-semibold">这个岗位的已保存回答</h3>
+                          <div><h3 className="font-semibold">准备面试问题</h3><p className="mt-1 text-sm text-muted-foreground">按岗位生成问题或检索小红书面经；确认后加入问题库，再完善回答。</p></div>
+                          <details className="border-border rounded-lg border p-4">
+                            <summary className="cursor-pointer font-semibold">已关联的回答（{projectAnswers.length} 个版本）</summary>
                             {projectAnswersLoading ? (
                               <p className="text-muted-foreground mt-2 text-sm">
                                 正在加载岗位回答…
@@ -611,6 +782,7 @@ export default function InterviewPage() {
                                       className="border-border hover:bg-accent/50 mt-3 flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left text-sm"
                                       onClick={() => {
                                         setQuestionId(id);
+                                        setEditingQuestion(true);
                                         navigate("questions");
                                       }}
                                     >
@@ -628,26 +800,22 @@ export default function InterviewPage() {
                                 还没有关联到这个岗位的回答。保存回答版本时选择该岗位即可在这里查看。
                               </p>
                             )}
-                          </div>
-                          <label className="block text-sm">选择本次使用的简历（可选）
-                            <select className={`${input} mt-1`} value={selectedResume} onChange={(e) => setSelectedResume(e.target.value)}>
-                              <option value="">不使用简历</option>
-                              {resumes.filter((r) => !r.project_id || r.project_id === projectId).map((r) => <option value={r.id} key={r.id}>{r.title}{r.project_id ? " · 当前岗位" : " · 未关联岗位"}</option>)}
-                            </select>
-                            <span className="mt-1 block text-xs text-muted-foreground">生成问题时会将所选简历的识别文字发送给模型，可能存在识别误差。</span>
-                          </label>
+                          </details>
+                          <div className="space-y-4 rounded-lg border border-border p-4">
+                          <h4 className="font-semibold">1. 获取准备问题</h4>
+                          {resumesLoading ? <p className="text-sm text-muted-foreground">正在读取关联简历…</p> : resumesError ? <p role="alert" className="text-sm text-destructive">无法读取关联简历，请重新打开准备问题重试。</p> : <p className="text-sm text-muted-foreground">{resumes.find((resume) => (resume.project_ids || []).includes(projectId)) ? `已关联简历：${resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.title}` : "当前项目未关联简历，可在“我的简历”中关联。"}</p>}
                           <p className="text-xs text-muted-foreground">
-                            生成问题或整理面经将调用模型，可能产生费用。网上检索会向搜索引擎发送公司与岗位名称。
+                            生成问题或整理面经将调用模型，可能产生费用。
                           </p>
                           <div className="flex flex-wrap gap-2">
                             <button
                               className={primary}
-                              disabled={busy}
+                              disabled={busy || resumesLoading || resumesError}
                               onClick={() =>
                                 run(async () => {
                                   const result = await apiClient.post<{ questions: string[] }>(
                                     `/interview/projects/${project.id}/suggest-questions`,
-                                    { fact_ids: [], resume_id: selectedResume || null },
+                                    { fact_ids: [] },
                                   );
                                   setSuggestions(result.questions);
                                 })
@@ -656,22 +824,10 @@ export default function InterviewPage() {
                               <Sparkles size={15} />
                               根据岗位生成问题
                             </button>
-                            <button
-                              className={secondary}
-                              disabled={busy}
-                              onClick={() =>
-                                run(async () =>
-                                  setSearchRun(
-                                    await apiClient.post<SearchRun>(
-                                      `/interview/projects/${project.id}/search-questions`,
-                                    ),
-                                  ),
-                                )
-                              }
-                            >
-                              检索网上面经
-                            </button>
+                            <XiaohongshuSearch key={project.id} projectId={project.id} disabled={busy} onResult={setSearchRun} />
                           </div>
+                          </div>
+                          {(suggestions.length > 0 || searchRun) && <h4 className="font-semibold">2. 查看候选问题</h4>}
                           {suggestions.map((s, index) => (
                             <div
                               key={index}
@@ -682,7 +838,7 @@ export default function InterviewPage() {
                                 className={secondary}
                                 onClick={() => {
                                   setNewQuestion(s);
-                                  setCategory("岗位准备");
+                                  setNewQuestionTags("岗位准备");
                                 }}
                               >
                                 选用
@@ -692,6 +848,7 @@ export default function InterviewPage() {
                           {searchRun && (
                             <div className="space-y-3 rounded-lg bg-muted/50 p-4">
                               <p className="text-xs text-muted-foreground">{searchRun.message}</p>
+                              {searchRun.sources.length > 0 && <details className="text-sm"><summary className="cursor-pointer font-medium">查看本次来源（{searchRun.sources.length}）</summary><ul className="mt-2 space-y-1">{searchRun.sources.map((source, index) => <li key={`${source.url}-${index}`}><a className="underline" href={source.url} target="_blank" rel="noreferrer">{source.title || "查看来源"}</a></li>)}</ul></details>}
                               {searchRun.questions.questions.map((c, i) => (
                                 <div key={i} className="border-t border-border pt-3 text-sm">
                                   <p className="font-medium">{c.question}</p>
@@ -731,6 +888,7 @@ export default function InterviewPage() {
                                         );
                                         await refresh();
                                         setQuestionId(q.id);
+                                        setEditingQuestion(true);
                                         navigate("questions");
                                       }, "问题及可核对来源已保存。")
                                     }
@@ -741,6 +899,8 @@ export default function InterviewPage() {
                               ))}
                             </div>
                           )}
+                          <div className="space-y-3 rounded-lg border border-border p-4">
+                          <h4 className="font-semibold">{suggestions.length || searchRun ? "3" : "2"}. 编辑并加入问题库</h4>
                           <label className="block text-sm">
                             手动添加或编辑问题
                             <textarea
@@ -752,339 +912,26 @@ export default function InterviewPage() {
                             />
                           </label>
                           <label className="block text-sm">
-                            分类
+                            标签（可选，多个标签用逗号分隔）
                             <input
                               className={`${input} mt-1`}
-                              value={category}
-                              onChange={(e) => setCategory(e.target.value)}
-                              maxLength={100}
+                              value={newQuestionTags}
+                              onChange={(e) => setNewQuestionTags(e.target.value)}
+                              placeholder="例如：项目类问题/美团医药流量治理, 产品"
                             />
                           </label>
                           <button
                             className={secondary}
-                            disabled={busy || !newQuestion.trim() || !category.trim()}
+                            disabled={busy || !newQuestion.trim()}
                             onClick={() => run(() => addQuestion(newQuestion), "问题已保存。")}
                           >
                             确认并加入问题库
                           </button>
+                          </div>
                         </div>
                       )}
                       {projectTab === "review" && (
-                        <div className="space-y-4 pt-5">
-                          <div>
-                            <h3 className="font-semibold">面试复盘</h3>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              上传或粘贴已转写的文字，检查后创建记录。整理和复盘会调用模型，可能产生费用。
-                            </p>
-                          </div>
-                          <label className="block text-sm">
-                            导入文件（TXT、DOCX、PDF、图片；最多 10 MB）
-                            <input
-                              type="file"
-                              className="mt-2 block w-full text-sm"
-                              accept=".txt,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) run(() => upload(file));
-                                e.target.value = "";
-                              }}
-                            />
-                          </label>
-                          <label className="block text-sm">
-                            识别或粘贴的原文
-                            <textarea
-                              className={`${input} mt-1`}
-                              rows={6}
-                              maxLength={20000}
-                              value={transcript}
-                              onChange={(e) => setTranscript(e.target.value)}
-                            />
-                          </label>
-                          <label className="block text-sm">
-                            记录名称
-                            <input
-                              className={`${input} mt-1`}
-                              maxLength={255}
-                              value={sessionTitle}
-                              onChange={(e) => setSessionTitle(e.target.value)}
-                            />
-                          </label>
-                          <button
-                            className={primary}
-                            disabled={busy || !transcript.trim() || !sessionTitle.trim()}
-                            onClick={() =>
-                              run(async () => {
-                                const item = await apiClient.post<Session>("/interview/sessions", {
-                                  project_id: project.id,
-                                  title: sessionTitle,
-                                  raw_transcript: transcript,
-                                });
-                                selectSession(item);
-                                setTranscript("");
-                                await reloadSessions();
-                              }, "面试记录已保存。")
-                            }
-                          >
-                            保存面试记录
-                          </button>
-                          {sessions.length > 0 && (
-                            <label className="block text-sm">
-                              历史面试记录
-                              <select
-                                className={`${input} mt-1`}
-                                value={session?.id || ""}
-                                onChange={(e) => {
-                                  const item = sessions.find((s) => s.id === e.target.value);
-                                  if (item) selectSession(item);
-                                  else {
-                                    setSession(null);
-                                    setPairs([]);
-                                  }
-                                }}
-                              >
-                                <option value="">选择记录</option>
-                                {sessions.map((s) => (
-                                  <option key={s.id} value={s.id}>
-                                    {s.title}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                          {session && (
-                            <div className="space-y-3 rounded-lg border border-border p-4">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h4 className="font-semibold">{session.title}</h4>
-                                <button
-                                  className={secondary}
-                                  disabled={busy}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const item = await apiClient.post<Session>(
-                                        `/interview/sessions/${session.id}/extract`,
-                                      );
-                                      setSession(item);
-                                      setPairs(item.draft_pairs || []);
-                                      await reloadSessions();
-                                    })
-                                  }
-                                >
-                                  整理问答
-                                </button>
-                              </div>
-                              <details>
-                                <summary className="cursor-pointer text-sm text-foreground">
-                                  查看原始转写
-                                </summary>
-                                <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
-                                  {session.raw_transcript}
-                                </p>
-                              </details>
-                              <p className="text-xs text-muted-foreground">
-                                检查说话人和内容，可修改、增加或移除问答；确认后才能复盘。
-                              </p>
-                              {pairs.map((pair, i) => (
-                                <div key={i} className="space-y-2 rounded-lg bg-muted/50 p-3">
-                                  <div className="flex justify-between">
-                                    <strong className="text-sm">问答 {i + 1}</strong>
-                                    <button
-                                      className="text-xs text-destructive"
-                                      onClick={() => setPairs(pairs.filter((_, n) => n !== i))}
-                                    >
-                                      移除
-                                    </button>
-                                  </div>
-                                  {(
-                                    [
-                                      ["question", "面试问题"],
-                                      ["answer", "你的回答"],
-                                      ["source_excerpt", "原文依据"],
-                                      ["uncertainty", "待确认内容"],
-                                    ] as const
-                                  ).map(([key, label]) => (
-                                    <label key={key} className="block text-xs">
-                                      {label}
-                                      <textarea
-                                        className={`${input} mt-1`}
-                                        rows={key === "answer" ? 3 : 2}
-                                        value={pair[key]}
-                                        onChange={(e) =>
-                                          setPairs(
-                                            pairs.map((p, n) =>
-                                              n === i ? { ...p, [key]: e.target.value } : p,
-                                            ),
-                                          )
-                                        }
-                                      />
-                                    </label>
-                                  ))}
-                                </div>
-                              ))}
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  className={secondary}
-                                  onClick={() =>
-                                    setPairs([
-                                      ...pairs,
-                                      {
-                                        question: "",
-                                        answer: "",
-                                        source_excerpt: "",
-                                        uncertainty: "",
-                                      },
-                                    ])
-                                  }
-                                >
-                                  ＋ 添加问答
-                                </button>
-                                <button
-                                  className={primary}
-                                  disabled={busy || !pairs.length}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const item = await apiClient.put<Session>(
-                                        `/interview/sessions/${session.id}/confirmed-pairs`,
-                                        { pairs, expected_revision: session.revision },
-                                      );
-                                      selectSession(item);
-                                      await reloadSessions();
-                                    }, "问答已确认。")
-                                  }
-                                >
-                                  确认问答
-                                </button>
-                                <button
-                                  className={secondary}
-                                  disabled={busy || !session.confirmed_pairs?.length || pairsDirty}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const item = await apiClient.post<Session>(
-                                        `/interview/sessions/${session.id}/review`,
-                                      );
-                                      setSession(item);
-                                      await reloadSessions();
-                                    })
-                                  }
-                                >
-                                  生成整场复盘
-                                </button>
-                              </div>
-                              <button
-                                className={secondary}
-                                disabled={busy}
-                                onClick={() =>
-                                  run(async () =>
-                                    setHistory(
-                                      await all<SessionHistory>(
-                                        `/interview/sessions/${session.id}/history`,
-                                      ),
-                                    ),
-                                  )
-                                }
-                              >
-                                查看历史记录
-                              </button>
-                              {history.map((h) => (
-                                <details
-                                  key={h.id}
-                                  className="rounded-lg border border-border p-3 text-sm"
-                                >
-                                  <summary className="cursor-pointer">
-                                    历史版本 {h.revision} ·{" "}
-                                    {new Date(h.created_at).toLocaleString()}
-                                  </summary>
-                                  {h.confirmed_pairs?.map((p, i) => (
-                                    <p className="mt-2 whitespace-pre-wrap" key={i}>
-                                      问题：{p.question}
-                                      <br />
-                                      回答：{p.answer}
-                                    </p>
-                                  ))}
-                                  {h.review_result && (
-                                    <p className="mt-2 whitespace-pre-wrap">
-                                      复盘：{h.review_result.summary}
-                                    </p>
-                                  )}
-                                </details>
-                              ))}
-                              {session.review_result && (
-                                <div className="space-y-2 rounded-lg bg-muted/50 p-4 text-sm">
-                                  <h4 className="font-semibold">整场复盘</h4>
-                                  <p className="whitespace-pre-wrap">
-                                    {session.review_result.summary}
-                                  </p>
-                                  {session.review_result.strengths.map((item, i) => (
-                                    <p key={i}>值得保留：{item}</p>
-                                  ))}
-                                  {session.review_result.improvements.map((item, i) => (
-                                    <p key={i}>
-                                      问答 {item.pair_index + 1}：{item.observation}；建议：
-                                      {item.suggestion}
-                                    </p>
-                                  ))}
-                                  {session.review_result.missing_information.map((item, i) => (
-                                    <p key={i}>待补充：{item}</p>
-                                  ))}
-                                </div>
-                              )}
-                              {session.confirmed_pairs?.length ? (
-                                <label className="block text-sm">
-                                  保存问答到
-                                  <select
-                                    className={`${input} mt-1`}
-                                    value={attachQuestionId}
-                                    onChange={(e) => setAttachQuestionId(e.target.value)}
-                                  >
-                                    <option value="">新建问题</option>
-                                    {questions.map((q) => (
-                                      <option key={q.id} value={q.id}>
-                                        {q.content}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              ) : null}
-                              {session.confirmed_pairs?.map((pair, i) => (
-                                <div key={i} className="flex items-center gap-2 text-sm">
-                                  <span className="flex-1 truncate">
-                                    {pair.question || `问答 ${i + 1}`}
-                                  </span>
-                                  <button
-                                    className={secondary}
-                                    disabled={busy || pairsDirty || !pair.question || !pair.answer}
-                                    onClick={() =>
-                                      run(async () => {
-                                        await apiClient.post(
-                                          `/interview/sessions/${session.id}/save-pair`,
-                                          {
-                                            pair_index: i,
-                                            expected_revision: session.revision,
-                                            category: "面试复盘",
-                                            title: session.title,
-                                            question_id: attachQuestionId || null,
-                                          },
-                                        );
-                                        const item = await apiClient.get<Session>(
-                                          `/interview/sessions/${session.id}`,
-                                        );
-                                        setSession(item);
-                                        await refresh();
-                                        setProjectAnswers(
-                                          await all<Answer>(
-                                            `/interview/projects/${project.id}/answers`,
-                                          ),
-                                        );
-                                        await reloadSessions();
-                                      }, "问答已加入问题库。")
-                                    }
-                                  >
-                                    保存到问题库
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
+                        <InterviewRecord mode="rounds" key={`rounds-${project.id}`} projectId={project.id} sessions={sessions} onDirtyChange={setRecordDirty} onOpenReview={(id) => window.location.assign(`/chat?review_session=${encodeURIComponent(id)}`)} onSessionChange={(updated) => setSessions((items) => [updated as Session, ...items.filter((item) => item.id !== updated.id)])} />
                       )}
                     </div>
                   </>
@@ -1093,40 +940,46 @@ export default function InterviewPage() {
             )}
             {view === "questions" && (
               <>
-                <QuestionLibraryTools onChanged={refresh} />
+                <QuestionLibraryTools onChanged={async () => { await refresh(); await loadLibraryAnswers(); }} />
                 <section className="grid overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[280px_1fr]">
                   <div className="border-b border-border p-4 md:border-b-0 md:border-r">
-                    <h2 className="font-semibold">全部问题</h2>
-                    <input
-                      className={`${input} my-3`}
-                      placeholder="搜索问题或标签"
-                      aria-label="搜索问题"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    />
-                    {allTags.length > 0 && <div className="mb-3 flex flex-wrap gap-1.5" aria-label="标签筛选">
-                      <button className={`rounded-full px-2 py-1 text-xs ${!tagFilter ? "bg-foreground text-background" : "bg-muted"}`} onClick={() => setTagFilter("")}>全部</button>
-                      {allTags.map((tag) => <button key={tag} className={`rounded-full px-2 py-1 text-xs ${tagFilter === tag ? "bg-foreground text-background" : "bg-muted"}`} onClick={() => setTagFilter(tagFilter === tag ? "" : tag)}>#{tag}</button>)}
-                    </div>}
-                    {filteredQuestions.map((q) => (
-                        <button
-                          key={q.id}
-                          onClick={() => selectQuestion(q.id)}
-                          className={`block w-full rounded-lg p-3 text-left text-sm ${questionId === q.id ? "bg-foreground/5 text-foreground" : "hover:bg-accent"}`}
-                        >
-                          <span className="block font-medium">{q.content}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {(q.tags || []).length ? (q.tags || []).map((tag) => `#${tag}`).join(" ") : q.category} · {q.source}
-                          </span>
-                        </button>
-                      ))}
+                    <h2 className="font-semibold">大纲</h2>
+                    <input className={`${input} my-3`} placeholder="搜索问题或标签" aria-label="搜索问题" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                    <div ref={outlineRef} aria-label="问题大纲">
+                      <button className={`block w-full rounded-md px-2 py-1 text-left text-xs ${!tagFilter ? "bg-foreground/10 font-semibold" : "hover:bg-muted"}`} aria-pressed={!tagFilter} onClick={() => showDocument("")}>全部</button>
+                      {allTags.filter((tag) => !collapsedTags.some((parent) => tag.startsWith(`${parent}/`))).map((tag) => {
+                        const directQuestions = outlineQuestions.filter((q) => (q.tags || []).includes(tag));
+                        const expandable = allTags.some((child) => child.startsWith(`${tag}/`)) || directQuestions.length > 0;
+                        const collapsed = collapsedTags.includes(tag);
+                        const parent = tag.includes("/") ? tag.slice(0, tag.lastIndexOf("/")) : "";
+                        const siblings = tagsByParent.get(parent) || [];
+                        const index = siblings.indexOf(tag);
+                        const target = dropTarget?.kind === "tag" && dropTarget.key === tag ? dropTarget.position : null;
+                        return <div key={tag} style={{ paddingLeft: `${(tag.split("/").length - 1) * 20}px` }}>
+                          <div className={`flex min-w-0 items-center gap-1 rounded-md border-y-2 transition-colors duration-150 ${draggedTag === tag ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { const sourceParent = draggedTag.includes("/") ? draggedTag.slice(0, draggedTag.lastIndexOf("/")) : ""; if (draggedTag && draggedTag !== tag && sourceParent === parent) { event.preventDefault(); event.stopPropagation(); const position = siblings.indexOf(draggedTag) < index ? "after" : "before"; setDropTarget((current) => current?.kind === "tag" && current.key === tag && current.position === position ? current : { kind: "tag", key: tag, position }); } }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const source = draggedTag; setDraggedTag(""); setDropTarget(null); const sourceIndex = siblings.indexOf(source); if (sourceIndex >= 0) void moveTag(source, tag, sourceIndex < index ? "after" : "before"); }}>
+                            {expandable ? <button type="button" className="w-5 shrink-0 text-xs text-muted-foreground" aria-label={`${collapsed ? "展开" : "收起"}标签 ${tag}`} aria-expanded={!collapsed} onClick={() => setCollapsedTags((current) => collapsed ? current.filter((item) => item !== tag) : [...current, tag])}>{collapsed ? "▸" : "▾"}</button> : <span className="w-5 shrink-0" />}
+                            {siblings.length > 1 ? <button type="button" draggable={!busy} disabled={busy} aria-label={`调整标签顺序：${tag}`} title="拖动调整同级标签顺序；也可使用上下方向键" className="flex w-[18px] shrink-0 cursor-grab justify-center text-muted-foreground active:cursor-grabbing" onDragStart={(event) => { event.stopPropagation(); setDraggedTag(tag); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", tag); }} onDragEnd={() => { setDraggedTag(""); setDropTarget(null); }} onKeyDown={(event) => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const up = event.key === "ArrowUp"; const target = siblings[index + (up ? -1 : 1)]; if (target) void moveTag(tag, target, up ? "before" : "after"); }}><GripVertical size={14} /></button> : <span className="w-[18px] shrink-0" />}
+                            {renamingTag === tag ? <input autoFocus aria-label={`标签 ${tag} 的新名称`} className={`${input} min-w-0 flex-1 text-xs`} value={renamedTag} maxLength={50} onChange={(e) => setRenamedTag(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void renameTag(tag); } else if (e.key === "Escape") { e.preventDefault(); setRenamingTag(""); } }} /> : <button type="button" aria-label={`#${tag}`} aria-pressed={tagFilter === tag} title={`#${tag}（双击重命名）`} className={`min-w-0 flex-1 truncate rounded-md px-1 py-1 text-left text-xs ${tagFilter === tag ? "bg-foreground/10 font-semibold" : "hover:bg-muted"}`} onClick={() => showDocument(tag)} onDoubleClick={() => { setRenamingTag(tag); setRenamedTag(tag.split("/").at(-1) || ""); }}>#{tag.split("/").at(-1)}</button>}
+                          </div>
+                          {renamingTag === tag && <p className="pl-6 text-xs text-muted-foreground">Enter 保存，Esc 取消；下级同步更名，同名标签合并。</p>}
+                          {!collapsed && directQuestions.length > 0 && <div className="pl-6">{directQuestions.map((q) => outlineQuestion(q, directQuestions, tag))}</div>}
+                        </div>;
+                      })}
+                      {outlineQuestions.some((q) => !(q.tags || []).length) && (() => {
+                        const untagged = outlineQuestions.filter((q) => !(q.tags || []).length);
+                        const collapsed = collapsedTags.includes(UNTAGGED);
+                        return <div><div className="flex items-center gap-1"><button type="button" className="w-5 shrink-0 text-xs text-muted-foreground" aria-label={`${collapsed ? "展开" : "收起"}未分类`} aria-expanded={!collapsed} onClick={() => setCollapsedTags((current) => collapsed ? current.filter((item) => item !== UNTAGGED) : [...current, UNTAGGED])}>{collapsed ? "▸" : "▾"}</button><button type="button" aria-pressed={tagFilter === UNTAGGED} className={`min-w-0 flex-1 rounded-md px-1 py-1 text-left text-xs ${tagFilter === UNTAGGED ? "bg-foreground/10 font-semibold" : "hover:bg-muted"}`} onClick={() => showDocument(UNTAGGED)}>未分类</button></div>{!collapsed && <div className="pl-6">{untagged.map((q) => outlineQuestion(q, untagged, UNTAGGED))}</div>}</div>;
+                      })()}
+                    </div>
                     {!questions.length && (
                       <p className="py-3 text-sm text-muted-foreground">
                         还没有问题，可以新建或导入。
                       </p>
                     )}
                   </div>
-                  <div className="min-w-0 p-5" onTouchStart={(e) => {
+                  {!editingQuestion ? (
+                    <QuestionDocument questions={filteredQuestions} answers={libraryAnswers} projects={projects} loading={libraryAnswersLoading} error={libraryAnswersError} onRetry={() => void loadLibraryAnswers()} onEdit={selectQuestion} />
+                  ) : <div className="min-w-0 p-5" onTouchStart={(e) => {
                     const target = e.target as HTMLElement;
                     if (target.closest("textarea, input, select, button, a")) return;
                     const touch = e.touches[0];
@@ -1143,189 +996,36 @@ export default function InterviewPage() {
                   }}>
                     {question ? (
                       <>
-                        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
-                          <span className="text-xs text-muted-foreground">{questionIndex >= 0 ? `第 ${questionIndex + 1} / ${filteredQuestions.length} 题` : "当前问题不在筛选结果中"} · 可左右滑动切换</span>
-                          <div className="flex gap-2"><button className={secondary} disabled={questionIndex <= 0} onClick={() => { const next = filteredQuestions[questionIndex - 1]; if (next) selectQuestion(next.id); }}>上一题</button><button className={secondary} disabled={questionIndex < 0 || questionIndex >= filteredQuestions.length - 1} onClick={() => { const next = filteredQuestions[questionIndex + 1]; if (next) selectQuestion(next.id); }}>下一题</button></div>
+                        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                          <button className={secondary} onClick={() => showDocument()}><ArrowLeft size={16} aria-hidden="true" />返回阅读视图</button>
+                          <div className="flex items-center gap-2"><button className={secondary} disabled={questionIndex <= 0} onClick={() => { const next = filteredQuestions[questionIndex - 1]; if (next) selectQuestion(next.id); }}>上一题</button><span className="text-xs text-muted-foreground">{questionIndex >= 0 ? `${questionIndex + 1} / ${filteredQuestions.length}` : "未在筛选结果中"}</span><button className={secondary} disabled={questionIndex < 0 || questionIndex >= filteredQuestions.length - 1} onClick={() => { const next = filteredQuestions[questionIndex + 1]; if (next) selectQuestion(next.id); }}>下一题</button></div>
                         </div>
-                        <h2 className="mt-3 text-lg font-semibold">{question.content}</h2>
-                        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="问题标签">
-                          {(question.tags || []).map((tag) => <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-xs">#{tag}<button aria-label={`移除标签 ${tag}`} disabled={busy} onClick={() => void updateQuestionTags(question, (question.tags || []).filter((value) => value !== tag))}>×</button></span>)}
-                          <input className="border-input w-32 rounded-md border bg-transparent px-2 py-1 text-xs" aria-label="添加标签" placeholder="输入标签" maxLength={50} value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const tag = tagInput.trim().replace(/^#+/, ""); if (tag && !(question.tags || []).includes(tag)) void updateQuestionTags(question, [...(question.tags || []), tag]); } }} />
-                          <button className="text-xs text-muted-foreground underline" disabled={busy || !tagInput.trim()} onClick={() => { const tag = tagInput.trim().replace(/^#+/, ""); if (tag && !(question.tags || []).includes(tag)) void updateQuestionTags(question, [...(question.tags || []), tag]); }}>添加标签</button>
+                        <div className="mx-auto max-w-4xl space-y-6">
+                          <section className="space-y-3">
+                            {editingTitle ? <div className="space-y-2"><textarea aria-label="问题标题" className={input} rows={2} maxLength={5000} value={questionTitle} onChange={(e) => setQuestionTitle(e.target.value)} /><div className="flex gap-2"><button className={primary} disabled={busy || !questionTitle.trim()} onClick={() => void run(async () => { const updated = await apiClient.patch<Question>(`/interview/questions/${question.id}`, { content: questionTitle.trim() }); setQuestions((items) => items.map((item) => item.id === updated.id ? updated : item)); setEditingTitle(false); }, "问题已更新。")}>保存问题</button><button className={secondary} disabled={busy} onClick={() => setEditingTitle(false)}>取消</button></div></div> : <div className="flex items-start justify-between gap-3"><h2 className="whitespace-pre-wrap text-xl font-semibold leading-relaxed">{question.content}</h2><button className={`${secondary} shrink-0`} onClick={() => { setQuestionTitle(question.content); setEditingTitle(true); }}>编辑问题</button></div>}
+                            <div className="flex flex-wrap items-center gap-2" aria-label="问题标签">
+                              {(question.tags || []).map((tag) => <span key={tag} className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs"><span className="break-all">#{tag}</span>{managingTags && <button type="button" className="ml-0.5 text-muted-foreground hover:text-foreground" aria-label={`移除标签 ${tag}`} disabled={busy} onClick={() => void updateQuestionTags(question, (question.tags || []).filter((value) => value !== tag))}>×</button>}</span>)}
+                              {managingTags && <div className="relative flex items-center gap-1" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setTagSuggestionsOpen(false); }}>
+                                <div className="flex items-center rounded-md border border-input bg-background"><input role="combobox" aria-label="添加标签" aria-expanded={tagSuggestionsOpen} aria-controls="question-tag-suggestions" aria-autocomplete="list" aria-activedescendant={tagSuggestionsOpen && tagSuggestionIndex >= 0 ? `question-tag-option-${tagSuggestionIndex}` : undefined} className="w-32 min-w-0 bg-transparent px-2 py-1 text-xs outline-none" placeholder="输入或选择标签" maxLength={50} value={tagInput} onFocus={() => setTagSuggestionsOpen(true)} onChange={(e) => { setTagInput(e.target.value); setTagSuggestionIndex(-1); setTagSuggestionsOpen(true); }} onKeyDown={(e) => { if (e.key === "ArrowDown" && tagSuggestions.length) { e.preventDefault(); setTagSuggestionsOpen(true); setTagSuggestionIndex((index) => Math.min(index + 1, tagSuggestions.length - 1)); } else if (e.key === "ArrowUp" && tagSuggestions.length) { e.preventDefault(); setTagSuggestionIndex((index) => Math.max(index - 1, 0)); } else if (e.key === "Escape") { setTagSuggestionsOpen(false); setTagSuggestionIndex(-1); } else if (e.key === "Enter") { e.preventDefault(); const tag = (tagSuggestionsOpen && tagSuggestionIndex >= 0 ? tagSuggestions[tagSuggestionIndex] : tagInput.trim().replace(/^#+/, "")) || ""; if (tag && !(question.tags || []).includes(tag)) void updateQuestionTags(question, [...(question.tags || []), tag]); } }} /><button type="button" aria-label="展开已有标签" className="px-2 text-xs text-muted-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => { setTagSuggestionsOpen((open) => !open); setTagSuggestionIndex(-1); }}>▾</button></div>
+                                <button type="button" className="px-1 text-xs text-muted-foreground hover:text-foreground" disabled={busy || !tagInput.trim()} onClick={() => { const tag = tagInput.trim().replace(/^#+/, ""); if (tag && !(question.tags || []).includes(tag)) void updateQuestionTags(question, [...(question.tags || []), tag]); }}>添加</button>
+                                {tagSuggestionsOpen && <div id="question-tag-suggestions" role="listbox" aria-label="已有标签" className="absolute left-0 top-full z-20 mt-1 max-h-48 w-60 overflow-y-auto rounded-md border border-border bg-popover p-1 text-xs shadow-lg">{tagSuggestions.length ? tagSuggestions.map((tag, index) => <button key={tag} id={`question-tag-option-${index}`} type="button" role="option" aria-selected={index === tagSuggestionIndex} disabled={busy} className={`block w-full rounded px-2 py-1.5 text-left break-all hover:bg-muted ${index === tagSuggestionIndex ? "bg-muted" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={() => void updateQuestionTags(question, [...(question.tags || []), tag])}>#{tag}</button>) : <p className="px-2 py-1.5 text-muted-foreground">没有匹配的已有标签，可输入新标签后添加。</p>}</div>}
+                              </div>}
+                              <button type="button" className="rounded-md px-1 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" aria-expanded={managingTags} onClick={() => { setManagingTags((value) => !value); setTagInput(""); setTagSuggestionsOpen(false); setTagSuggestionIndex(-1); }}>{managingTags ? "完成" : "管理标签"}</button>
+                            </div>
+                            {questionSources.length > 0 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">查看问题来源</summary>{questionSources.map((source, i) => <p className="mt-2" key={i}><a className="text-foreground underline" href={source.url} target="_blank" rel="noreferrer">{source.title || "查看来源"}</a>：{source.evidence}</p>)}</details>}
+                          </section>
+                          <section className="space-y-3"><h3 className="font-semibold">回答版本</h3><div className="flex flex-wrap gap-2">{answers.map((a) => <button key={a.id} className={`${secondary} ${selectedAnswerId === a.id ? "border-foreground bg-muted font-semibold" : ""}`} aria-pressed={selectedAnswerId === a.id} onClick={() => { if (answerDirty && !window.confirm("当前回答有未保存的修改，确定切换版本吗？")) return; setAnswerDirty(false); setDraft(a.content); setVersionTitle(a.title); setSelectedAnswerId(a.id); selectProjectContext(a.project_id || ""); }}>{a.title}{a.project_id ? ` · ${projects.find((p) => p.id === a.project_id)?.company || "关联岗位"}` : " · 基础版"}</button>)}<button className={secondary} aria-pressed={!selectedAnswerId} onClick={() => { if (answerDirty && !window.confirm("当前回答有未保存的修改，确定新建版本吗？")) return; setSelectedAnswerId(""); setVersionTitle("新版本"); setAnswerDirty(true); }}>＋ 新建版本</button></div></section>
+                          <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
+                            <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">版本名称<input className={`${input} mt-1`} maxLength={255} value={versionTitle} onChange={(e) => { setVersionTitle(e.target.value); setAnswerDirty(true); }} /></label><label className="block text-sm">关联岗位<select className={`${input} mt-1`} value={projectId} onChange={(e) => { selectProjectContext(e.target.value); setAnswerDirty(true); }}><option value="">基础版，不关联岗位</option>{projects.map((p) => <option value={p.id} key={p.id}>{p.company} · {p.position}</option>)}</select></label></div>
+                            <label className="block text-sm">回答逐字稿<textarea ref={answerRef} className={`${input} mt-1 resize-none overflow-hidden leading-relaxed`} rows={3} maxLength={20000} value={draft} onChange={(e) => { setDraft(e.target.value); setAnswerDirty(true); }} /></label>
+                            <p className="text-xs text-muted-foreground">AI 优化会开启新对话并调用模型，可能产生费用。</p><div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{answerDirty ? "有未保存的修改" : "保存会创建新版本，保留已有版本。"}</span><div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy || editingTitle || !draft.trim()} onClick={() => openAnswerOptimization(question)}><Sparkles size={15} />AI 优化</button><button className={primary} disabled={busy || !draft.trim() || !versionTitle.trim()} onClick={() => run(async () => { const saved = await apiClient.post<Answer>(`/interview/questions/${question.id}/answers`, { title: versionTitle, content: draft, project_id: projectId || null }); setAnswerDirty(false); try { const local = JSON.parse(sessionStorage.getItem(`${ANSWER_DRAFT_KEY}:${question.id}`) || "null") as AnswerOptimization | null; if (local?.questionId === question.id) sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} setSelectedAnswerId(saved.id); setAnswers(await all<Answer>(`/interview/questions/${question.id}/answers`)); await loadLibraryAnswers(); if (projectId) setProjectAnswers(await all<Answer>(`/interview/projects/${projectId}/answers`)); }, "新版本已保存，旧版本仍然保留。")}>保存新版本</button></div></div>
+                          </section>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          选择岗位后可针对该 JD 生成修改稿。
-                        </p>
-                        {questionSources.length > 0 && (
-                          <details className="mt-3 text-xs">
-                            <summary className="cursor-pointer text-foreground">
-                              查看问题来源
-                            </summary>
-                            {questionSources.map((source, i) => (
-                              <p className="mt-2" key={i}>
-                                <a
-                                  className="text-foreground underline"
-                                  href={source.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {source.title || "查看来源"}
-                                </a>
-                                ：{source.evidence}
-                              </p>
-                            ))}
-                          </details>
-                        )}
-                        <label className="mt-4 block text-sm">
-                          关联岗位
-                          <select
-                            className={`${input} mt-1`}
-                            value={projectId}
-                            onChange={(e) => selectProjectContext(e.target.value)}
-                          >
-                            <option value="">基础版，不关联岗位</option>
-                            {projects.map((p) => (
-                              <option value={p.id} key={p.id}>
-                                {p.company} · {p.position}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="mt-4 flex flex-wrap gap-2">
-                          {answers.map((a) => (
-                            <button
-                              key={a.id}
-                              className={secondary}
-                              onClick={() => {
-                                if (answerDirty && !window.confirm("当前回答有未保存的修改，确定切换版本吗？")) return;
-                                setAnswerDirty(false);
-                                setNotes("");
-                                setDraft(a.content);
-                                setVersionTitle(a.title);
-                                selectProjectContext(a.project_id || "");
-                                setRevision(null);
-                              }}
-                            >
-                              {a.title}
-                              {a.project_id
-                                ? ` · ${projects.find((p) => p.id === a.project_id)?.company || "关联岗位"}`
-                                : " · 基础版"}
-                            </button>
-                          ))}
-                        </div>
-                        <label className="mt-4 block text-sm">
-                          回答逐字稿
-                          <textarea
-                            className={`${input} mt-1`}
-                            rows={7}
-                            maxLength={20000}
-                            value={draft}
-                            onChange={(e) => {
-                              setDraft(e.target.value);
-                              setAnswerDirty(true);
-                              setRevision(null);
-                            }}
-                          />
-                        </label>
-                        <label className="mt-3 block text-sm">
-                          真实补充或修改想法
-                          <textarea
-                            className={`${input} mt-1`}
-                            rows={3}
-                            maxLength={20000}
-                            value={notes}
-                            onChange={(e) => {
-                              setNotes(e.target.value);
-                              setAnswerDirty(true);
-                              setRevision(null);
-                            }}
-                          />
-                        </label>
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          改写会调用模型，可能产生费用；结果需要你检查确认。
-                        </p>
-                        <button
-                          className={`${secondary} mt-3`}
-                          disabled={busy || !project || !draft.trim()}
-                          onClick={() =>
-                            run(async () => {
-                              const userNotes = notes.trim() ? `用户补充：\n${notes.trim()}` : "请优化表达。";
-                              if (userNotes.length > 20000)
-                                throw new Error("经历和补充内容过长，请减少后重试。");
-                              setRevision(
-                                await apiClient.post<Revision>("/interview/revise", {
-                                  job_description: project!.job_description,
-                                  interview_question: question.content,
-                                  original_answer: draft,
-                                  review_feedback: "请清晰表达，不添加未确认的事实。",
-                                  user_notes: userNotes,
-                                }),
-                              );
-                            })
-                          }
-                        >
-                          <Sparkles size={15} />
-                          生成回答修改稿
-                        </button>
-                        {revision && (
-                          <div className="mt-3 space-y-2 rounded-lg bg-muted/50 p-4 text-sm">
-                            <p className="whitespace-pre-wrap">{revision.revised_answer}</p>
-                            <p>修改说明：{revision.revision_notes.join("；") || "无"}</p>
-                            <p>待确认：{revision.facts_to_confirm.join("；") || "无"}</p>
-                            <button
-                              className="text-foreground underline"
-                              onClick={() => {
-                                setDraft(revision.revised_answer);
-                                setAnswerDirty(true);
-                                setRevision(null);
-                              }}
-                            >
-                              采用并继续编辑
-                            </button>
-                          </div>
-                        )}
-                        <label className="mt-4 block text-sm">
-                          版本名称
-                          <input
-                            className={`${input} mt-1`}
-                            maxLength={255}
-                            value={versionTitle}
-                            onChange={(e) => { setVersionTitle(e.target.value); setAnswerDirty(true); }}
-                          />
-                        </label>
-                        <button
-                          className={`${primary} mt-3`}
-                          disabled={busy || !draft.trim() || !versionTitle.trim()}
-                          onClick={() =>
-                            run(async () => {
-                              await apiClient.post(`/interview/questions/${question.id}/answers`, {
-                                title: versionTitle,
-                                content: draft,
-                                project_id: projectId || null,
-                              });
-                              setAnswerDirty(false);
-                              setAnswers(
-                                await all<Answer>(`/interview/questions/${question.id}/answers`),
-                              );
-                              if (projectId)
-                                setProjectAnswers(
-                                  await all<Answer>(`/interview/projects/${projectId}/answers`),
-                                );
-                            }, "新版本已保存，旧版本仍然保留。")
-                          }
-                        >
-                          保存新版本
-                        </button>
                       </>
                     ) : (
-                      <div className="grid min-h-64 place-items-center text-center text-sm text-muted-foreground">
-                        <div>
-                          <ClipboardList className="mx-auto mb-3 text-foreground/50" size={32} />
-                          从左侧选择一道问题，开始准备回答。
-                        </div>
-                      </div>
+                      <div className="grid min-h-64 place-items-center text-sm text-muted-foreground">选择一道问题进行编辑。</div>
                     )}
-                  </div>
+                  </div>}
                 </section>
               </>
             )}

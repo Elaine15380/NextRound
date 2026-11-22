@@ -1,0 +1,30 @@
+import { render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { ANSWER_OPTIMIZATION_KEY } from "@/lib/answer-optimization-chat";
+import ChatPage from "./page";
+
+const stores = vi.hoisted(() => ({ reset: vi.fn(), clear: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/stores", () => ({ useConversationStore: { getState: () => ({ reset: stores.reset }) }, useChatStore: { getState: () => ({ clearMessages: stores.clear }) } }));
+vi.mock("@/lib/api-client", () => ({ apiClient: api }));
+vi.mock("@/components/chat", () => ({ ConversationSidebar: () => null, ChatContainer: ({ optimizationPrompt }: { optimizationPrompt?: string }) => <div>{optimizationPrompt}</div> }));
+
+it("从回答优化进入时清空旧对话并带入当前问答", async () => {
+  window.history.replaceState(null, "", "/chat?optimize_answer=1");
+  sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ question: "面试问题？", answer: "我的原回答", company: "", position: "", jobDescription: "" }));
+  render(<ChatPage />);
+  expect(await screen.findByText(/我的原回答/)).toHaveTextContent("面试问题？");
+  expect(stores.reset).toHaveBeenCalled();
+  expect(stores.clear).toHaveBeenCalled();
+  sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+});
+
+it("使用后台保存的岗位图片识别文字作为对话上下文", async () => {
+  window.history.replaceState(null, "", "/chat?optimize_answer=1");
+  sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ question: "面试问题？", answer: "我的原回答", projectId: "project-1", company: "", position: "", jobDescription: "" }));
+  api.get.mockResolvedValue({ job_description: "图片岗位要求" });
+  render(<ChatPage />);
+  expect(await screen.findByText(/图片岗位要求/)).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/interview/projects/project-1/jd-context");
+  sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+});

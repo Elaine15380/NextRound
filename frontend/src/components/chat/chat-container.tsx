@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useChat } from "@/hooks";
 import { ChatControls } from "./chat-controls";
@@ -17,10 +17,17 @@ import { buildAssistantParts } from "@/lib/conversation-to-chat";
 import { useConversationStore, useChatStore } from "@/stores";
 import { useConversations } from "@/hooks";
 import { useSlashCommands } from "@/hooks";
+import { apiClient } from "@/lib/api-client";
+import { ANSWER_OPTIMIZATION_KEY } from "@/lib/answer-optimization-chat";
 
 const SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 150;
 
-export function ChatContainer() {
+export function ChatContainer({ reviewSessionId = null, optimizationPrompt = null }: { reviewSessionId?: string | null; optimizationPrompt?: string | null }) {
+  const [reviewPrompt, setReviewPrompt] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const reviewSent = useRef(false);
+  const optimizationSent = useRef(false);
+  const reviewLinkPending = useRef(true);
   const {
     currentConversationId,
     currentMessages,
@@ -30,9 +37,14 @@ export function ChatContainer() {
   const { fetchConversations } = useConversations();
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
 
-  const handleConversationCreated = useCallback(() => {
-    fetchConversations();
-  }, [fetchConversations]);
+  const handleConversationCreated = useCallback((conversationId: string) => {
+    void fetchConversations();
+    if (reviewSessionId && reviewSent.current && reviewLinkPending.current) {
+      reviewLinkPending.current = false;
+      void apiClient.put(`/interview/sessions/${reviewSessionId}/conversation`, { conversation_id: conversationId })
+        .catch(() => setReviewError("对话已创建，但未能关联面试轮次；仍可从聊天记录中查看。"));
+    }
+  }, [fetchConversations, reviewSessionId]);
 
   const {
     messages,
@@ -55,6 +67,44 @@ export function ChatContainer() {
     conversationId: currentConversationId,
     onConversationCreated: handleConversationCreated,
   });
+
+  useEffect(() => {
+    const lastModel = [...currentMessages].reverse().find((message) => message.role === "assistant" && message.model_name)?.model_name;
+    if (lastModel?.startsWith("deepseek-")) setModel(lastModel);
+  }, [currentMessages]);
+
+  useEffect(() => {
+    if (!reviewSessionId) return;
+    let active = true;
+    void (async () => {
+      try {
+        const record = await apiClient.get<{ confirmed_pairs: { question: string; answer: string }[] | null }>(`/interview/sessions/${reviewSessionId}`);
+        if (!record.confirmed_pairs?.length) throw new Error("该记录没有已确认的问答，请返回确认后重试。");
+        if (active) setReviewPrompt("请根据本轮已确认的问答和岗位描述，生成整场面试复盘。");
+      } catch (error) { if (active) setReviewError(error instanceof Error ? error.message : "无法读取复盘记录，请返回重试。"); }
+    })();
+    return () => { active = false; };
+  }, [reviewSessionId]);
+  useEffect(() => {
+    if (!reviewPrompt || !isConnected || reviewSent.current) return;
+    reviewSent.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("review_session");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    setModel("deepseek-flash");
+    sendMessage(reviewPrompt, undefined, undefined, reviewSessionId || undefined);
+  }, [reviewPrompt, isConnected, sendMessage]);
+
+  useEffect(() => {
+    if (!optimizationPrompt || !isConnected || optimizationSent.current) return;
+    optimizationSent.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("optimize_answer");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+    setModel("deepseek-flash");
+    sendMessage(optimizationPrompt);
+  }, [optimizationPrompt, isConnected, sendMessage, setModel]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -186,6 +236,8 @@ export function ChatContainer() {
   };
 
   return (
+    <>
+    {reviewError && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{reviewError}</div>}
     <ChatUI
       messages={messages}
       isConnected={isConnected}
@@ -210,6 +262,7 @@ export function ChatContainer() {
       onAnswerQuestions={sendAskUserResponses}
       onStop={stopGeneration}
     />
+    </>
   );
 }
 

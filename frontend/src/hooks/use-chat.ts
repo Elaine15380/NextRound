@@ -23,6 +23,7 @@ export interface QueuedMessage {
   content: string;
   fileIds?: string[];
   files?: ChatMessageFile[];
+  reviewSessionId?: string;
 }
 
 interface UseChatOptions {
@@ -386,7 +387,7 @@ export function useChat(options: UseChatOptions = {}) {
   }, [accessToken, connect, disconnect]);
 
   const doSend = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[]) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string) => {
       const userMessageId = nanoid();
       addMessage({
         id: userMessageId,
@@ -403,6 +404,7 @@ export function useChat(options: UseChatOptions = {}) {
         conversation_id: conversationId || null,
       };
       if (fileIds?.length) payload.file_ids = fileIds;
+      if (reviewSessionId) payload.review_session_id = reviewSessionId;
       if (modelRef.current) payload.model = modelRef.current;
       if (temperatureRef.current !== null) payload.temperature = temperatureRef.current;
       if (thinkingEffortRef.current !== null) payload.thinking_effort = thinkingEffortRef.current;
@@ -412,17 +414,17 @@ export function useChat(options: UseChatOptions = {}) {
   );
 
   const sendChatMessage = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[]) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string) => {
       // Queue when the agent is busy OR the socket is offline. The queue is
       // surfaced above the input as pending entries the user can cancel; the
       // drainer effect below pops the head as soon as the agent is idle.
       if (isProcessing || !isConnected) {
         const id = nanoid();
-        messageQueueRef.current.push({ id, content, fileIds, files });
+        messageQueueRef.current.push({ id, content, fileIds, files, reviewSessionId });
         setQueuedMessages([...messageQueueRef.current]);
         return;
       }
-      doSend(content, fileIds, files);
+      doSend(content, fileIds, files, reviewSessionId);
     },
     [isProcessing, isConnected, doSend],
   );
@@ -509,7 +511,7 @@ export function useChat(options: UseChatOptions = {}) {
       if (next) {
         // Small debounce so the UI shows the queue clearing visibly before
         // the next user bubble lands; also avoids racing the WS state flip.
-        setTimeout(() => doSend(next.content, next.fileIds, next.files), 100);
+        setTimeout(() => doSend(next.content, next.fileIds, next.files, next.reviewSessionId), 100);
       }
     }
   }, [isProcessing, isConnected, doSend]);

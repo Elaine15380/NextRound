@@ -110,3 +110,9 @@ class InterviewAnswerRevisionResponse(BaseModel):
     facts_to_confirm: list[str] = Field(
         description="仍需用户确认的事实；没有时返回空列表",
     )
+
+class ProjectAnswerRevisionCreate(BaseModel):
+    interview_question: str = Field(min_length=1, max_length=2000)
+    original_answer: str = Field(min_length=1, max_length=20000)
+    review_feedback: str = Field(min_length=1, max_length=20000)
+    user_notes: str = Field(min_length=1, max_length=20000)

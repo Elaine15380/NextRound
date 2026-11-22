@@ -118,3 +118,6 @@ backend/data/
 backend/models_cache/
 *.pem
 *.key
+
+# Local read-only MCP runtime and credentials
+.local-tools/

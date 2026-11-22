@@ -28,8 +28,8 @@ const mono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: `${SITE.name} — ${SITE.tagline}`,
-    template: `%s | ${SITE.name}`,
+    default: SITE.name,
+    template: SITE.name,
   },
   description: SITE.description,
   applicationName: SITE.name,

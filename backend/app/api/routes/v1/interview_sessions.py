@@ -1,5 +1,6 @@
 """Authenticated whole-interview transcript review."""
 
+import logging
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -15,11 +16,42 @@ from app.services.interview_session import InterviewSessionService
 from app.services.interview_document import MAX_DOCUMENT_BYTES, extract_interview_document
 
 router = APIRouter(prefix="/interview-sessions", tags=["interview-sessions"])
+logger = logging.getLogger(__name__)
+
+
+def _extraction_failure(exc: Exception) -> str:
+    """Classify errors without logging model input, output, or credentials."""
+    categories = {
+        "AuthenticationError": "模型认证失败，请检查 DeepSeek 配置。",
+        "PermissionDeniedError": "模型服务拒绝了请求，请检查 DeepSeek 账户权限。",
+        "RateLimitError": "模型服务暂时限流或账户额度不足，请检查 DeepSeek 账户后重试。",
+        "APIConnectionError": "无法连接模型服务，请检查网络后重试。",
+        "APITimeoutError": "模型整理问答超时，请稍后重试。",
+        "LengthFinishReasonError": "整理结果超出模型输出长度限制，无法生成完整问答。",
+        "ValidationError": "模型返回的问答格式不完整，请重新整理。",
+        "OutputParserException": "模型返回的问答格式不完整，请重新整理。",
+        "BadRequestError": "模型服务未接受问答整理请求，请检查模型配置或稍后重试。",
+        "NotFoundError": "找不到配置的模型，请检查 DeepSeek 模型名称。",
+        "InternalServerError": "模型服务暂时发生错误，请稍后重试。",
+        "APIStatusError": "模型服务返回了错误，请稍后重试。",
+    }
+    diagnostic_types = set(categories) | {"ValueError", "TypeError", "AttributeError", "KeyError", "IndexError", "RuntimeError", "TimeoutError", "JSONDecodeError"}
+    actual_type = type(exc).__name__ if type(exc).__name__ in diagnostic_types else "unclassified"
+    status_code = getattr(exc, "status_code", None)
+    if not isinstance(status_code, int) or not 100 <= status_code <= 599:
+        status_code = None
+    name = next((cls.__name__ for cls in type(exc).__mro__ if cls.__name__ in categories), "other")
+    logger.warning("Interview question extraction failed: %s type=%s status=%s", name, actual_type, status_code)
+    return categories.get(name, "整理问答暂时失败，已保存的面试文字仍在，请稍后重试。")
 
 
 class LibraryResult(BaseModel):
     question_id: UUID
     answer_id: UUID
+
+
+class ReviewConversation(BaseModel):
+    conversation_id: UUID
 
 
 class ParsedDocument(BaseModel):
@@ -54,6 +86,11 @@ async def session_history(session_id: UUID, user: CurrentUser, db: DBSession, sk
     return await InterviewSessionService(db).history(user.id, session_id, skip, limit)
 
 
+@router.put("/{session_id}/conversation")
+async def link_conversation(session_id: UUID, data: ReviewConversation, user: CurrentUser, db: DBSession):
+    return await InterviewSessionService(db).link_conversation(user.id, session_id, data.conversation_id)
+
+
 @router.post("/{session_id}/extract", response_model=SessionRead)
 async def extract_session(session_id: UUID, user: CurrentUser, db: DBSession, model: Annotated[Any, Depends(get_review_model)]):
     try:
@@ -61,7 +98,7 @@ async def extract_session(session_id: UUID, user: CurrentUser, db: DBSession, mo
     except AppException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail="转写整理暂时不可用，请稍后重试。") from exc
+        raise HTTPException(status_code=502, detail=_extraction_failure(exc)) from exc
 
 
 @router.put("/{session_id}/confirmed-pairs", response_model=SessionRead)
