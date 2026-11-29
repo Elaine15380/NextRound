@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewTagOrder, InterviewResume, InterviewResumeProject, InterviewSession
 from app.repositories import interview_library as repo
 from app.repositories.interview_session import InterviewChangedError
-from app.schemas.interview_library import ResumeRead, AnswerVersionCreate, FactCreate, ProjectCreate, ProjectUpdate, QuestionCreate, QuestionUpdate
+from app.schemas.interview_library import ResumeRead, AnswerVersionCreate, AnswerVersionUpdate, FactCreate, ProjectCreate, ProjectUpdate, QuestionCreate, QuestionUpdate
 
 
 class InterviewLibraryService:
@@ -287,3 +287,9 @@ class InterviewLibraryService:
         if answer.question_id != question_id:
             raise NotFoundError(message="记录不存在")
         return answer
+
+    async def update_answer(self, user_id: UUID, question_id: UUID, answer_id: UUID, data: AnswerVersionUpdate):
+        answer = await self.get_answer(user_id, question_id, answer_id)
+        if data.project_id is not None:
+            await self.require_owned(InterviewProject, user_id, data.project_id)
+        return await repo.update(self.db, answer, data.model_dump())

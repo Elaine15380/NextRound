@@ -9,24 +9,29 @@ async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
   const joined = path.join("/");
   const id = "[0-9a-fA-F-]{36}";
-  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|answers|tags|xiaohongshu)(/(${id}|suggest-questions|search-questions|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|revise|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
+  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|answers|tags|xiaohongshu)(/(${id}|suggest-questions|search-questions|search-clues|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|revise|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
   const sessions = new RegExp(`^sessions(/(${id}|extract|confirmed-pairs|review|save-pair|parse-document|history|conversation))*$`);
   if (!library.test(joined) && !sessions.test(joined) && joined !== "revise") {
     return NextResponse.json({ detail: "Not found" }, { status: 404 });
   }
   const target = joined === "revise" ? "interview-reviews/revise" : joined.startsWith("sessions") ? joined.replace(/^sessions/, "interview-sessions") : `interview-library/${joined}`;
   try {
+    const imageRequest = request.method === "GET" && new RegExp(`^projects/${id}/jd-images/${id}$`).test(joined);
     const multipart = joined === "sessions/parse-document" || (joined === "resumes" && request.method === "POST") || (joined === "projects/with-images" && request.method === "POST") || (/^projects\/[0-9a-fA-F-]{36}\/jd$/.test(joined) && request.method === "PUT");
     const rawBody = request.method !== "GET" && !multipart ? await request.text() : "";
-    const data = await backendFetch(`/api/v1/${target}${request.nextUrl.search}`, {
+    const data = await backendFetch(imageRequest ? `/api/v1/${target}/raw` : `/api/v1/${target}${request.nextUrl.search}`, {
       method: request.method,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, ...(imageRequest && request.headers.get("if-none-match") ? { "If-None-Match": request.headers.get("if-none-match")! } : {}) },
+      ...(imageRequest ? { rawResponse: true, cache: "no-store" as const } : {}),
       ...(request.method === "GET" ? {} : { body: multipart ? await request.formData() : rawBody || undefined }),
     });
-    if (request.method === "GET" && new RegExp(`^projects/${id}/jd-images/${id}$`).test(joined)) {
-      const image = data as { content_type: string; base64: string };
-      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(image.content_type)) return NextResponse.json({ detail: "不支持的图片格式" }, { status: 415 });
-      return new Response(Uint8Array.from(Buffer.from(image.base64, "base64")), { headers: { "Content-Type": image.content_type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    if (imageRequest) {
+      const image = data as Response;
+      const headers = { "Cache-Control": "private, no-cache", "Vary": "Cookie", "X-Content-Type-Options": "nosniff", ...(image.headers.get("etag") ? { "ETag": image.headers.get("etag")! } : {}) };
+      if (image.status === 304) return new Response(null, { status: 304, headers });
+      const contentType = image.headers.get("content-type") || "";
+      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(contentType)) return NextResponse.json({ detail: "不支持的图片格式" }, { status: 415 });
+      return new Response(image.body, { headers: { ...headers, "Content-Type": contentType } });
     }
     const response = NextResponse.json(data);
     if (joined === "xiaohongshu/qrcode" || joined === "xiaohongshu/refresh") response.headers.set("Cache-Control", "no-store");

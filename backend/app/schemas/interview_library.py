@@ -4,7 +4,12 @@ from datetime import date as Date, datetime
 from uuid import UUID
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+
+
+def answer_version_title(title: str, project_id: UUID | None) -> str:
+    """Present older imported, unassociated answers as the base version."""
+    return "基础版" if title == "导入版" and project_id is None else title
 
 
 class InputModel(BaseModel):
@@ -83,6 +88,10 @@ class AnswerVersionCreate(InputModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
+class AnswerVersionUpdate(AnswerVersionCreate):
+    pass
+
+
 class FactCreate(InputModel):
     content: str = Field(min_length=1, max_length=5000)
 
@@ -134,6 +143,11 @@ class AnswerVersionRead(ReadModel):
     source_session_id: UUID | None = None
     source_pair_index: int | None = None
     source_pair_snapshot: dict | None = None
+
+    @field_validator("title")
+    @classmethod
+    def normalize_imported_title(cls, title: str, info: ValidationInfo) -> str:
+        return answer_version_title(title, info.data.get("project_id"))
 
 
 class ResumeRead(ReadModel):

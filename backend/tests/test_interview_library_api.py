@@ -9,7 +9,7 @@ from unittest.mock import patch, AsyncMock
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Column, MetaData, Table, Uuid, create_engine
+from sqlalchemy import Column, MetaData, Table, Uuid, create_engine, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_session
@@ -140,6 +140,9 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
             app.dependency_overrides[get_db_session] = lambda: SessionAdapter(session)
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 prefix = "/interview-library"
+                for endpoint in ("questions", "answers"):
+                    self.assertEqual((await client.get(f"{prefix}/{endpoint}?limit=500")).status_code, 200)
+                    self.assertEqual((await client.get(f"{prefix}/{endpoint}?limit=501")).status_code, 422)
                 fact = await client.post(prefix + "/facts", json={"content": "做过访谈"})
                 self.assertEqual(fact.status_code, 201)
                 fact_id = fact.json()["id"]
@@ -164,6 +167,15 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 import base64
                 self.assertEqual(base64.b64decode(image_response.json()["base64"]), png_data)
                 self.assertEqual(image_response.json()["content_type"], "image/png")
+                raw_image = await client.get(f"{prefix}/projects/{image_project_id}/jd-images/{image_id}/raw")
+                self.assertEqual(raw_image.status_code, 200)
+                self.assertEqual(raw_image.content, png_data)
+                self.assertEqual(raw_image.headers["content-type"], "image/png")
+                self.assertEqual(raw_image.headers["cache-control"], "private, no-cache")
+                etag = raw_image.headers["etag"]
+                unchanged = await client.get(f"{prefix}/projects/{image_project_id}/jd-images/{image_id}/raw", headers={"If-None-Match": etag})
+                self.assertEqual(unchanged.status_code, 304)
+                self.assertEqual(unchanged.content, b"")
                 with patch("app.services.interview_library.extract_interview_document", side_effect=AssertionError("cached image should not be reprocessed")) as ocr:
                     generated = await client.post(f"{prefix}/projects/{image_project_id}/suggest-questions", json={"fact_ids": []})
                 self.assertEqual(generated.status_code, 200, generated.text)
@@ -209,6 +221,7 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 retry.assert_called_once()
                 self.assertIn("重试成功", model.messages[1].content)
                 self.assertEqual((await client.get(f"{prefix}/projects/{project_id}/jd-images/{image_id}")).status_code, 404)
+                self.assertEqual((await client.get(f"{prefix}/projects/{project_id}/jd-images/{image_id}/raw")).status_code, 404)
                 invalid = await client.post(prefix + "/projects/with-images", data={"company": "A", "position": "B"}, files=[("files", ("bad.png", b"not image", "image/png"))])
                 self.assertEqual(invalid.status_code, 400)
 
@@ -266,23 +279,24 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 await client.put(f"{prefix}/resumes/{resume_id}", json={"title": "新版本名称", "content": "校对内容", "project_id": other_project.json()["id"]})
                 cross_project_resume = await client.post(f"{prefix}/projects/{project_id}/suggest-questions", json={"fact_ids": [], "resume_id": resume_id})
                 self.assertEqual(cross_project_resume.status_code, 200)
-                async def fake_search(company, position):
-                    return [{"url": "https://example.com/interview", "title": "面经", "snippet": "如何做需求分析？"}]
-
-                with patch("app.api.routes.v1.interview_library.search_xiaohongshu_sources", new=AsyncMock(return_value=[{"url": "https://www.xiaohongshu.com/explore/example", "title": "面经", "snippet": "如何做需求分析？"}])) as xhs_search:
-                    xhs = await client.post(f"{prefix}/projects/{project_id}/xiaohongshu-search", json={"limit": 5})
-                self.assertEqual(xhs.status_code, 200, xhs.text)
-                self.assertEqual(xhs_search.await_args.args[2], 5)
-                self.assertEqual(xhs.json()["sources"][0]["url"], "https://www.xiaohongshu.com/explore/example")
-                self.assertEqual((await client.post(f"{prefix}/projects/{project_id}/xiaohongshu-search", json={"limit": 21})).status_code, 422)
-                with patch("app.api.routes.v1.interview_library.search_interview_sources", fake_search):
-                    searched = await client.post(f"{prefix}/projects/{project_id}/search-questions")
-                self.assertEqual(searched.status_code, 200)
-                result = searched.json()
-                self.assertEqual(result["questions"]["questions"][0]["matching_source_count"], 1)
-                run_id = result["id"]
+                self.assertEqual((await client.post(f"{prefix}/projects/{project_id}/xiaohongshu-search", json={"limit": 5})).status_code, 410)
+                self.assertEqual((await client.post(f"{prefix}/xiaohongshu/status")).status_code, 410)
+                self.assertEqual((await client.post(f"{prefix}/projects/{project_id}/search-questions")).status_code, 410)
+                mock_clues = AsyncMock(return_value=[{"url": "https://www.xiaohongshu.com/explore/example", "title": "面经", "snippet": "搜索摘要"}])
+                previous_messages = model.messages
+                with patch("app.api.routes.v1.interview_library.search_interview_sources", mock_clues):
+                    clues = await client.post(f"{prefix}/projects/{project_id}/search-clues", json={"limit": 20})
+                self.assertEqual(clues.status_code, 200)
+                self.assertIs(model.messages, previous_messages)
+                mock_clues.assert_awaited_once_with("A", "产品", limit=20)
+                self.assertEqual(clues.json()["sources"][0]["snippet"], "搜索摘要")
+                self.assertEqual((await client.post(f"{prefix}/projects/{project_id}/organize-sources", json={"sources": []})).status_code, 404)
+                from app.services.interview_search_records import InterviewSearchRecords
+                historical = await InterviewSearchRecords(SessionAdapter(session)).create_run(owner, UUID(project_id), [{"url": "https://example.com/post", "title": "历史来源", "snippet": "如何做需求分析？"}], [{"question": "如何做需求分析？", "evidence": [{"source_index": 0, "quote": "如何做需求分析？"}], "matching_source_count": 1}])
+                run_id = str(historical.id)
                 saved = await client.post(f"{prefix}/search-runs/{run_id}/confirm", json={"candidate_index": 0, "content": "如何做需求分析？", "category": "岗位"})
                 self.assertEqual(saved.status_code, 201)
+                self.assertIn("面经", saved.json()["tags"])
                 saved_question_id = saved.json()["id"]
                 sources = await client.get(f"{prefix}/questions/{saved_question_id}/sources")
                 self.assertEqual(sources.json()[0]["evidence"], "如何做需求分析？")
@@ -298,11 +312,30 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 imported = await client.post(prefix + "/questions/import", json={"questions": [{"content": "导入问题", "answer": "已有回答", "tags": ["项目"]}]})
                 self.assertEqual(imported.status_code, 201, imported.text)
                 imported_id = imported.json()[0]["id"]
-                self.assertEqual((await client.get(f"{prefix}/questions/{imported_id}/answers")).json()[0]["content"], "已有回答")
+                imported_answer = (await client.get(f"{prefix}/questions/{imported_id}/answers")).json()[0]
+                self.assertEqual(imported_answer["content"], "已有回答")
+                self.assertEqual(imported_answer["title"], "基础版")
+                stored_answer = session.execute(select(InterviewAnswerVersion).where(InterviewAnswerVersion.id == UUID(imported_answer["id"]))).scalar_one()
+                stored_answer.title = "导入版"
+                session.flush()
+                self.assertEqual((await client.get(f"{prefix}/questions/{imported_id}/answers")).json()[0]["title"], "基础版")
+                self.assertEqual(next(a for a in (await client.get(prefix + "/answers")).json() if a["id"] == imported_answer["id"])["title"], "基础版")
+                self.assertEqual(stored_answer.title, "导入版")
                 exported = await client.get(prefix + "/questions/export")
                 self.assertEqual(exported.status_code, 200)
                 self.assertIn("已有回答", exported.json()["markdown"])
+                self.assertIn("### 基础版\n", exported.json()["markdown"])
+                self.assertNotIn("导入版", exported.json()["markdown"])
                 self.assertIn("#项目", exported.json()["markdown"])
+                answer_url = f"{prefix}/questions/{imported_id}/answers/{imported_answer['id']}"
+                update = {"title": "基础版", "content": "修改后的回答", "project_id": None}
+                self.assertEqual((await client.patch(answer_url, json=update)).json()["content"], "修改后的回答")
+                self.assertEqual(len((await client.get(f"{prefix}/questions/{imported_id}/answers")).json()), 1)
+                self.assertEqual((await client.patch(f"{prefix}/questions/{question_id}/answers/{imported_answer['id']}", json=update)).status_code, 404)
+                self.assertEqual((await client.patch(answer_url, json={**update, "project_id": str(uuid4())})).status_code, 404)
+                current.id = other
+                self.assertEqual((await client.patch(answer_url, json=update)).status_code, 404)
+                current.id = owner
                 base = f"{prefix}/questions/{question_id}"
                 for title in ("基础版", "岗位版"):
                     response = await client.post(base + "/answers", json={"title": title, "content": title, "project_id": project_id})
@@ -326,6 +359,8 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 current.id = other
                 self.assertEqual((await client.get(f"{prefix}/projects/{image_project_id}/jd-images")).status_code, 404)
                 self.assertEqual((await client.get(f"{prefix}/projects/{image_project_id}/jd-images/{image_id}")).status_code, 404)
+                self.assertEqual((await client.get(f"{prefix}/projects/{image_project_id}/jd-images/{image_id}/raw")).status_code, 404)
+                self.assertEqual((await client.get(f"{prefix}/projects/{image_project_id}/jd-images/{image_id}/raw", headers={"If-None-Match": etag})).status_code, 404)
                 self.assertEqual((await client.put(f"{prefix}/projects/{image_project_id}/jd", data={"job_description": "越权"})).status_code, 404)
                 self.assertEqual((await client.get(record_url)).status_code, 404)
                 self.assertEqual((await client.put(record_url, json=payload)).status_code, 404)

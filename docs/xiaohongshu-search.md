@@ -1,34 +1,15 @@
-# 本地小红书只读面经检索
+# 面经线索检索
 
-该功能使用独立的第三方只读 MCP 服务。它只在本地后端容器的回环网络监听，不能直接从外网访问；NextRound 的已登录用户可以在面试项目「准备问题」中扫码连接。Cookies 保存在项目目录 `.local-tools/xiaohongshu-data`，该目录已经被 Git 忽略；不要打印、复制或提交登录凭据。
+NextRound 已停用小红书自动浏览入口和相关后端接口。面试项目的“检索面经”使用独立的 SearXNG 服务，根据公司和岗位搜索全网线索，展示搜索引擎返回的标题、摘要和来源链接。程序不会使用小红书账号登录、自动打开笔记或读取正文；搜索结果可能不完整，需要用户打开来源核实。
 
-## 准备与启动
+搜索过程不调用模型；“根据岗位生成问题”是单独功能，仍会调用模型并可能产生费用。旧版“待整理材料”入口已移除，先前保存的面经记录和问题不会因此删除。
 
-在仓库根目录执行：
+## 搜索服务
 
-```bash
-mkdir -p .local-tools/xiaohongshu-data
-git clone https://github.com/sinmentis/xiaohongshu-mcp-readonly.git .local-tools/xiaohongshu-mcp-readonly
-git -C .local-tools/xiaohongshu-mcp-readonly checkout "$(cat search/xiaohongshu-source.txt)"
-cp search/xiaohongshu-login-refresh.go .local-tools/xiaohongshu-mcp-readonly/nextround_login_refresh.go
-docker compose -f docker-compose.dev.yml -f docker-compose.xiaohongshu.yml build interview-xiaohongshu
-docker compose -f docker-compose.dev.yml -f docker-compose.xiaohongshu.yml up -d --no-deps interview-xiaohongshu
-```
+使用项目已有的 `docker-compose.search.yml` 与 `docker-compose.dev.yml` 一同启动搜索服务。搜索服务不可用时，其他问题库功能仍可使用。
 
-上述构建需要下载 Go 工具链、依赖以及 Chromium；Docker 数据应位于空间充足的 D 盘。浏览器和 Go 仅用于该服务，不改变已有前后端热更新方式。已存在源码目录时不要覆盖或删除；先检查它的版本。使用原有网上搜索服务时，需要同时加上 `-f docker-compose.search.yml`。
+## 旧版小红书服务
 
-后端容器重建后，与它共享网络的 MCP 容器需要重新启动：
+旧版第三方只读 MCP 已从产品流程退出，相关接口返回停用提示。`.local-tools/` 中的旧源码、登录信息和历史资料不会因本次修改被删除。`docker-compose.xiaohongshu.yml` 现设置为默认不启动，且不配置自动重启。
 
-```bash
-docker compose -f docker-compose.dev.yml -f docker-compose.xiaohongshu.yml up -d --no-deps --force-recreate interview-xiaohongshu
-```
-
-## 使用与限制
-
-在「准备问题」里连接小红书，使用 App 扫码；扫码后点击检查登录。每次可选最多读取 5、10 或 20 条笔记。检索按顺序读取可访问的笔记文字，不处理图片中的文字或视频音频；最终问题来自真实笔记文字，确认后才会加入问题库。
-
-原有「检索网上面经」使用 SearXNG，仍最多处理 10 条去重结果。小红书每页最多返回 20 条，并不保证每条笔记可访问；其本地二维码、临时访问令牌不写入搜索记录或模型输入。来源链接为不带临时令牌的公开链接，个别链接可能需要登录或不能直接打开。笔记内容及公司、岗位会发送给配置的模型以生成候选问题，可能产生费用。联网、登录及平台验证无法由离线模拟测试证明。
-
-登录二维码过期时，使用页面的“刷新二维码”。该操作只关闭当前临时扫码会话并重新获取二维码，不删除已保存的登录信息；本地服务在原有登录接口上扩展了这一参数。
-
-笔记详情页持续变化时，服务最多等待页面稳定 8 秒后继续执行原有的访问检查和正文提取；这不能保证平台上的每条笔记都可读取。
+如果曾经创建过旧容器，Docker 的现有容器可能仍保留旧的自动重启设置；在 Docker 启动后，可对现有容器执行 `docker update --restart=no nextround_xiaohongshu_readonly`，再执行 `docker stop nextround_xiaohongshu_readonly`。这两项操作只关闭容器和自动重启，不删除登录数据、项目或其他容器。

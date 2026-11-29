@@ -318,11 +318,11 @@ function ChatUI({
 }: ChatUIProps) {
   const tc = useTranslations("common");
   return (
-    <div className="flex h-full w-full">
-      <div className="mx-auto flex h-full max-w-5xl min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 w-full flex-1">
+      <div className="mx-auto flex min-h-0 max-w-5xl min-w-0 flex-1 flex-col">
         <div
           ref={scrollContainerRef}
-          className="flex-1 scrollbar-thin overflow-y-auto px-2 py-4 sm:px-4 sm:py-6"
+          className="min-h-0 flex-1 scrollbar-thin overflow-y-auto px-2 py-4 sm:px-4 sm:py-6"
         >
           {isLoadingConversation ? (
             <ConversationSkeleton />
@@ -354,7 +354,7 @@ function ChatUI({
             />
           </div>
         )}
-        <div className="px-2 pb-2 sm:px-4 sm:pb-4">
+        <div className="shrink-0 px-2 pb-1 sm:px-4 sm:pb-2">
           {queuedMessages && queuedMessages.length > 0 && onCancelQueued && (
             <PendingMessages messages={queuedMessages} onCancel={onCancelQueued} />
           )}

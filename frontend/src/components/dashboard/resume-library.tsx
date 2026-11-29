@@ -54,10 +54,9 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
   }
   return <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-semibold">我的简历</h2><p className="mt-1 text-sm text-muted-foreground">保存不同版本，按需关联面试项目。</p></div>
+      <div><h2 className="font-semibold">我的简历</h2><p className="mt-1 text-sm text-muted-foreground">保存不同版本，按需关联面试项目。支持 PDF、DOCX、TXT 和常见图片，最大 10 MB。</p></div>
       <label className={`${primary} cursor-pointer`}><Upload size={16} />{busy ? "正在处理…" : "上传简历"}<input type="file" className="sr-only" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,.gif" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label>
     </div>
-    <p className="mt-2 text-xs text-muted-foreground">支持 PDF、DOCX、TXT 和常见图片，最大 10 MB。上传和预览不会调用模型。</p>
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="mt-3 text-sm text-muted-foreground">{notice}</p>}
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{resumes.map((item) => {

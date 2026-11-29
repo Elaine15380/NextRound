@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { apiClient } from "@/lib/api-client";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -76,7 +76,7 @@ export function parseQuestions(text: string): ImportItem[] {
   return lines.map((line) => line.trim().replace(/^(?:[-*•]\s+|\d+[.、)）]\s*)/, "").trim()).filter(Boolean).map((content) => ({ content, answer: "", tags: [] }));
 }
 
-export function QuestionLibraryTools({ onChanged }: { onChanged: () => Promise<void> }) {
+export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => Promise<void>; search?: ReactNode }) {
   const [mode, setMode] = useState<"new" | "import" | null>(null);
   const [items, setItems] = useState<ImportItem[]>([]);
   const [sourceText, setSourceText] = useState("");
@@ -135,15 +135,16 @@ export function QuestionLibraryTools({ onChanged }: { onChanged: () => Promise<v
     } catch (e) { setError(e instanceof Error ? e.message : "导出失败，请稍后重试。"); }
     finally { setBusy(false); }
   }
-  return <div className="space-y-3">
+  return <div className="mb-4 space-y-3">
     <div className="flex flex-wrap gap-2">
       <button className={primary} disabled={busy} onClick={() => { setMode(mode === "new" ? null : "new"); setError(""); }}>新建问题</button>
       <button className={secondary} disabled={busy} onClick={() => { setMode(mode === "import" ? null : "import"); setError(""); }}>导入问题</button>
-      <button className={secondary} disabled={busy} onClick={() => void exportAll()}>导出全部 Markdown</button>
+      <button className={secondary} disabled={busy} onClick={() => void exportAll()}>导出全部问题</button>
+      {search}
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
-    {mode && <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+    {mode && <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
       {mode === "new" ? <><h2 className="font-semibold">新建问题</h2><label className="block text-sm">问题<textarea className={`${input} mt-1`} rows={2} maxLength={5000} value={newContent} onChange={(e) => setNewContent(e.target.value)} /></label><label className="block text-sm">回答（可选）<textarea className={`${input} mt-1`} rows={4} maxLength={20000} value={newAnswer} onChange={(e) => setNewAnswer(e.target.value)} /></label></> : <><h2 className="font-semibold">导入已有问题</h2><p className="text-xs text-muted-foreground">支持 Markdown、TXT 和 DOCX。Markdown 按标题层级识别问题及分类标签；无标题的普通文本按每行一道题，也支持“问题：”“回答：”格式。请核对拆分结果，最多 500 道。</p><label className={`${secondary} cursor-pointer`}>选择文件<input className="sr-only" type="file" accept=".md,.txt,.docx" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label>{sourceText && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">查看导入原文以便核对</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3">{sourceText}</pre></details>}{items.map((item, i) => <div key={i} className="space-y-2 rounded-md border border-border p-3"><label className="block text-sm">问题 {i + 1}<textarea className={`${input} mt-1`} rows={2} value={item.content} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, content: e.target.value } : v))} /></label><label className="block text-sm">回答（可选）<textarea className={`${input} mt-1`} rows={3} value={item.answer} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, answer: e.target.value } : v))} /></label><label className="block text-sm">问题 {i + 1} 标签（逗号分隔）<input className={`${input} mt-1`} value={item.tagText ?? item.tags.join(", ")} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, tagText: e.target.value } : v))} /></label><button className="text-sm text-muted-foreground underline" onClick={() => setItems((old) => old.filter((_, n) => n !== i))}>移除此项</button></div>)}</>}
       <label className="block text-sm">{mode === "import" ? "额外添加到所有问题的标签（可选，逗号分隔）" : "标签（多个标签用逗号分隔）"}<input className={`${input} mt-1`} placeholder="例如：自我介绍, 产品, 项目经历" value={tags} onChange={(e) => setTags(e.target.value)} /></label>
       <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy || (mode === "new" ? !newContent.trim() : !items.length)} onClick={() => void save(mode === "new" ? [{ content: newContent, answer: newAnswer, tags: [] }] : items)}>{mode === "new" ? "保存问题" : `确认导入 ${items.length} 道问题`}</button><button className={secondary} disabled={busy} onClick={() => setMode(null)}>收起</button></div>

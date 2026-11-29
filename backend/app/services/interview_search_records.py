@@ -32,7 +32,7 @@ class InterviewSearchRecords:
         if data.question_id:
             question = await self.library.get_question(user_id, data.question_id)
         else:
-            question = await repo.create(self.db, InterviewQuestion, user_id, {"content": data.content, "category": data.category, "source": "面经候选（用户确认）", "source_url": None})
+            question = await repo.create(self.db, InterviewQuestion, user_id, {"content": data.content, "category": data.category, "tags": ["面经"], "source": "面经候选（用户确认）", "source_url": None})
         # No model-generated evidence is retained for a different user-edited question.
         if data.content == candidate["question"] == question.content:
             for evidence in candidate["evidence"]:

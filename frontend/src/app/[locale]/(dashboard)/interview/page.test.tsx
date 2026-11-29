@@ -5,6 +5,7 @@ import { ANSWER_DRAFT_KEY } from "@/lib/answer-optimization-chat";
 
 const mockApi = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/api-client", () => ({ apiClient: mockApi }));
+vi.mock("@/components/dashboard/answer-editor", () => ({ default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => <textarea aria-label="回答逐字稿" value={value} onChange={(event) => onChange(event.target.value)} /> }));
 
 describe("面试工作台", () => {
   beforeEach(() => {
@@ -31,6 +32,35 @@ describe("面试工作台", () => {
     });
   });
 
+  it("直接打开问题库时复用正在进行的初次加载", async () => {
+    window.history.replaceState(null, "", "/interview?view=questions");
+    let resolveQuestions: (value: unknown[]) => void = () => {};
+    const pending = new Promise<unknown[]>((resolve) => { resolveQuestions = resolve; });
+    mockApi.get.mockImplementation((path: string) => path.startsWith("/interview/questions?") ? pending : Promise.resolve(path === "/interview/tags/order" ? { paths: [] } : []));
+    render(<InterviewPage />);
+    await waitFor(() => expect(mockApi.get.mock.calls.filter(([path]) => path.startsWith("/interview/questions?"))).toHaveLength(1));
+    resolveQuestions([]);
+    expect(await screen.findByLabelText("问题大纲")).toBeInTheDocument();
+    expect(mockApi.get.mock.calls.filter(([path]) => path.startsWith("/interview/questions?"))).toHaveLength(1);
+  });
+
+  it("问题库无需等待岗位列表，也不加载岗位记录", async () => {
+    window.history.replaceState(null, "", "/interview?view=questions&project=project-1");
+    let resolveProjects: (value: unknown[]) => void = () => {};
+    const pending = new Promise<unknown[]>((resolve) => { resolveProjects = resolve; });
+    mockApi.get.mockImplementation((path: string) => {
+      if (path.startsWith("/interview/projects?")) return pending;
+      if (path.startsWith("/interview/questions?")) return Promise.resolve([{ id: "q1", content: "问题", category: "通用", source: "用户添加", tags: [] }]);
+      return Promise.resolve(path === "/interview/tags/order" ? { paths: [] } : []);
+    });
+    render(<InterviewPage />);
+    expect(await screen.findByLabelText("问题大纲")).toBeInTheDocument();
+    expect(mockApi.get).toHaveBeenCalledWith("/interview/questions?skip=0&limit=500");
+    expect(mockApi.get).toHaveBeenCalledWith("/interview/answers?skip=0&limit=500");
+    expect(mockApi.get.mock.calls.some(([path]) => path.startsWith("/interview/sessions?") || path.startsWith("/interview/projects/project-1/answers?"))).toBe(false);
+    resolveProjects([]);
+  });
+
   it("支持从其他页面直达岗位并在浏览器返回时恢复工作台", async () => {
     window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
     render(<InterviewPage />);
@@ -49,23 +79,25 @@ describe("面试工作台", () => {
     expect(screen.getByRole("heading", { name: "岗位描述" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "问题库" }));
     fireEvent.click(screen.getAllByRole("button", { name: "请做自我介绍" })[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     await waitFor(() =>
       expect(mockApi.get).toHaveBeenCalledWith("/interview/questions/question-1/sources"),
     );
     expect(mockApi.post).not.toHaveBeenCalled();
-    expect(screen.getByText("回答逐字稿")).toBeInTheDocument();
+    expect(await screen.findByLabelText("回答逐字稿")).toBeInTheDocument();
   });
   it("按筛选顺序切换并保护未保存的回答", async () => {
     window.history.replaceState(null, "", "/interview?view=questions");
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("回答逐字稿"), { target: { value: "尚未保存" } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
-    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回阅读视图" }));
     expect(screen.getByDisplayValue("尚未保存")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
-    expect(screen.getByRole("heading", { name: "谈谈项目经历" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "下一题" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "返回阅读视图" }));
+    expect(screen.queryByLabelText("回答逐字稿")).not.toBeInTheDocument();
     confirm.mockRestore();
   });
   it("可编辑问题标题，AI 优化作为独立按钮", async () => {
@@ -73,7 +105,8 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "更新后的问题", category: "通用", source: "用户添加", tags: ["自我介绍", "通用"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(await screen.findByRole("button", { name: "编辑问题" }));
     fireEvent.change(screen.getByLabelText("问题标题"), { target: { value: "更新后的问题" } });
     fireEvent.click(screen.getByRole("button", { name: "保存问题" }));
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith("/interview/questions/question-1", { content: "更新后的问题" }));
@@ -87,6 +120,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "请做自我介绍", category: "通用", source: "用户添加", tags: ["自我介绍", "通用", "新增"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     const tags = screen.getByLabelText("问题标签");
     fireEvent.click(within(tags).getByRole("button", { name: "管理标签" }));
     expect(within(tags).getAllByText("#自我介绍")).toHaveLength(1);
@@ -102,6 +136,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "请做自我介绍", category: "通用", source: "用户添加", tags: ["自我介绍", "通用", "项目"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     fireEvent.click(screen.getByRole("button", { name: "管理标签" }));
     const input = screen.getByRole("combobox", { name: "添加标签" });
     fireEvent.focus(input);
@@ -112,33 +147,51 @@ describe("面试工作台", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith("/interview/questions/question-1", { tags: ["自我介绍", "通用", "项目"] }));
   });
-  it("选择已有回答并保存为新版本，保留旧版本", async () => {
+  it("修改已有回答并更新原版本", async () => {
     window.history.replaceState(null, "", "/interview?view=questions");
     const baseGet = mockApi.get.getMockImplementation()!;
     mockApi.get.mockImplementation((path: string) => path.startsWith("/interview/questions/question-1/answers?") ? Promise.resolve([{ id: "answer-1", question_id: "question-1", title: "原版", content: "原来的回答", project_id: null }]) : baseGet(path));
-    mockApi.post.mockResolvedValue({ id: "answer-2" });
+    mockApi.patch.mockResolvedValue({ id: "answer-1" });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     fireEvent.click(await screen.findByRole("button", { name: "原版 · 基础版" }));
-    expect(screen.getByLabelText("回答逐字稿")).toHaveValue("原来的回答");
+    await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toHaveValue("原来的回答"));
     fireEvent.change(screen.getByLabelText("回答逐字稿"), { target: { value: "修改后的回答" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存新版本" }));
-    await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith("/interview/questions/question-1/answers", { title: "原版", content: "修改后的回答", project_id: null }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith("/interview/questions/question-1/answers/answer-1", { title: "原版", content: "修改后的回答", project_id: null }));
     expect(screen.getByRole("button", { name: "原版 · 基础版" })).toBeInTheDocument();
   });
   it("从对话返回时恢复未保存的回答草稿", async () => {
     window.history.replaceState(null, "", "/interview?view=questions&question=question-1");
     sessionStorage.setItem(`${ANSWER_DRAFT_KEY}:question-1`, JSON.stringify({ questionId: "question-1", answer: "未保存的回答", versionTitle: "草稿", selectedAnswerId: "", projectId: "", dirty: true }));
     render(<InterviewPage />);
-    expect(await screen.findByLabelText("回答逐字稿")).toHaveValue("未保存的回答");
+    await screen.findByLabelText("回答逐字稿");
+    expect(screen.getByLabelText("回答逐字稿")).toHaveValue("未保存的回答");
+    fireEvent.click(screen.getByRole("button", { name: "修改" }));
     expect(screen.getByLabelText("版本名称")).toHaveValue("草稿");
     expect(screen.getByText("有未保存的修改")).toBeInTheDocument();
     sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:question-1`);
+  });
+  it("默认填入基础版，并仅在新建版本时创建记录", async () => {
+    window.history.replaceState(null, "", "/interview?view=questions&question=question-1");
+    const baseGet = mockApi.get.getMockImplementation()!;
+    mockApi.get.mockImplementation((path: string) => path.startsWith("/interview/questions/question-1/answers?") ? Promise.resolve([{ id: "base", question_id: "question-1", title: "基础版", content: "**基础内容 **", project_id: null }, { id: "other", question_id: "question-1", title: "岗位版", content: "岗位内容", project_id: null }]) : baseGet(path));
+    mockApi.post.mockResolvedValue({ id: "new" });
+    render(<InterviewPage />);
+    await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toHaveValue("**基础内容 **"));
+    expect(screen.queryByRole("button", { name: "上一题" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "下一题" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "＋ 新建版本" }));
+    fireEvent.change(screen.getByLabelText("版本名称"), { target: { value: "新岗位版" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith("/interview/questions/question-1/answers", { title: "新岗位版", content: "**基础内容 **", project_id: null }));
   });
   it("支持横向手势浏览下一题", async () => {
     window.history.replaceState(null, "", "/interview?view=questions");
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
+    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     const heading = screen.getByRole("heading", { name: "请做自我介绍" });
     fireEvent.touchStart(heading, { touches: [{ clientX: 200, clientY: 100 }] });
     fireEvent.touchEnd(heading, { changedTouches: [{ clientX: 80, clientY: 105 }] });
@@ -228,7 +281,7 @@ describe("面试工作台", () => {
       { id: "q2", content: "没有标签的问题", category: "通用", source: "导入", tags: [] },
     ] : []);
     render(<InterviewPage />);
-    expect(await screen.findByRole("heading", { name: "大纲" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("问题大纲")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "多标签问题" })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "收起标签 项目/子类" }));
     expect(screen.getAllByRole("button", { name: "多标签问题" })).toHaveLength(1);
@@ -284,6 +337,25 @@ describe("面试工作台", () => {
     expect(screen.getByRole("heading", { name: "项目难点" })).toBeInTheDocument();
     expect(screen.getByText("第三份回答")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "其他问题" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#项目" })).toHaveClass("text-base", "font-semibold");
+    expect(screen.getByRole("button", { name: "#项目/示例" })).toHaveClass("text-[15px]", "font-medium");
+    const outline = screen.getByLabelText("问题大纲");
+    expect(outline).toHaveStyle({ overflowY: "auto", overscrollBehavior: "contain" });
+    const readingPaper = first.parentElement;
+    first.scrollIntoView = vi.fn();
+    fireEvent.click(within(outline).getByRole("button", { name: "项目背景" }));
+    expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    fireEvent.click(within(outline).getByRole("button", { name: "项目背景" }));
+    expect(first.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("heading", { name: "项目背景" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "项目难点" })).toBeInTheDocument();
+    expect(screen.getByText("第一份回答")).toBeInTheDocument();
+    expect(screen.getByText("第二份回答")).toBeInTheDocument();
+    expect(screen.queryByLabelText("回答逐字稿")).not.toBeInTheDocument();
+    fireEvent.click(within(first).getByRole("button", { name: "编辑问题" }));
+    expect(await screen.findByLabelText("回答逐字稿")).toBeInTheDocument();
+    expect(screen.getByLabelText("回答逐字稿").closest(".max-w-4xl")).not.toHaveClass("bg-background", "shadow-sm", "border");
+    expect(readingPaper).not.toHaveClass("bg-background", "shadow-sm", "border");
   });
   it("准备问题自动显示关联简历，并且新建项目可选择简历", async () => {
     window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
@@ -312,6 +384,23 @@ describe("面试工作台", () => {
     await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith("/interview/questions", {
       content: "介绍项目背景", category: "通用", source: "用户添加", tags: ["项目/示例", "产品"],
     }));
+  });
+  it("手动添加问题时可模糊选择已有标签并保存", async () => {
+    window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
+    mockApi.post.mockResolvedValue({ id: "new-question" });
+    render(<InterviewPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "准备问题" }));
+    expect(screen.getByRole("button", { name: "检索面经" })).toBeInTheDocument();
+    expect(screen.queryByText("待整理材料")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("手动添加或编辑问题"), { target: { value: "介绍项目" } });
+    const tags = screen.getByRole("combobox", { name: "标签（可选，多个标签用逗号分隔）" });
+    fireEvent.focus(tags);
+    fireEvent.change(tags, { target: { value: "目" } });
+    expect(screen.getByRole("option", { name: "#项目" })).toBeInTheDocument();
+    fireEvent.keyDown(tags, { key: "ArrowDown" });
+    fireEvent.keyDown(tags, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "确认并加入问题库" }));
+    await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith("/interview/questions", expect.objectContaining({ content: "介绍项目", tags: ["项目"] })));
   });
   it("面试复盘按轮次展示转写文件入口，不显示额外的复盘编辑区", async () => {
     window.history.replaceState(null, "", "/interview?view=projects&project=project-1");

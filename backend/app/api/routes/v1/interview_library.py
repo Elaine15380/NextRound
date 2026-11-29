@@ -1,16 +1,17 @@
 """Personal interview projects and answer library."""
 
 import base64
+import hashlib
 import io
 from pathlib import PurePath
 from typing import Annotated, Any, Literal
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 
 from app.agents.interview_preparation import PreparationQuestions, suggest_questions
-from app.agents.interview_sources import SourcedQuestions, summarize_sources
+from app.agents.interview_sources import SourcedQuestions
 from app.api.deps import CurrentUser, DBSession
 from app.api.routes.v1.interview_review import get_review_model
 from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume
@@ -18,6 +19,7 @@ from sqlalchemy import select
 from app.schemas.interview_library import (
     ProjectImageRead, ProjectWithImagesCreate, InterviewRecordRead, InterviewRecordUpdate, QuestionImport, ResumeRead, ResumeUpdate, AnswerVersionCreate, AnswerVersionRead, FactCreate, FactRead, FactUpdate, ProjectCreate, ProjectRead, ProjectUpdate, QuestionCreate, QuestionRead, QuestionUpdate, SuggestQuestionsCreate,
 )
+from app.schemas.interview_library import AnswerVersionUpdate, answer_version_title
 from app.schemas.interview_review import ProjectAnswerRevisionCreate
 from app.schemas.interview_sources import ConfirmSearchQuestion, QuestionSourceRead, SearchRunRead
 from app.services.interview_library import InterviewLibraryService
@@ -25,7 +27,6 @@ from app.repositories import interview_library as library_repo
 from app.services.interview_document import MAX_DOCUMENT_BYTES, MAX_TEXT_CHARS, extract_interview_document
 from starlette.concurrency import run_in_threadpool
 from app.services.interview_search import search_interview_sources
-from app.services.xiaohongshu_search import login_status as xhs_login_status, login_qrcode as xhs_login_qrcode, refresh_login_qrcode as xhs_refresh_qrcode, search_xiaohongshu_sources
 from app.services.interview_search_records import InterviewSearchRecords
 from pydantic import BaseModel, Field
 
@@ -42,6 +43,15 @@ class SearchResults(BaseModel):
 
 class XiaohongshuSearchRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
+
+
+class ClueSearchRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    limit: int = Field(default=20, ge=1, le=20)
+
+
+def retired_xiaohongshu():
+    raise HTTPException(status_code=410, detail="小红书自动浏览已停用，请使用“检索面经”查看全网搜索结果。")
 
 
 class RenameTagRequest(BaseModel):
@@ -82,19 +92,17 @@ async def reorder_questions(data: ReorderQuestionRequest, user: CurrentUser, db:
 
 @router.post("/xiaohongshu/status")
 async def xiaohongshu_status(user: CurrentUser):
-    return await xhs_login_status()
+    retired_xiaohongshu()
 
 
 @router.post("/xiaohongshu/qrcode")
 async def xiaohongshu_qrcode(user: CurrentUser, response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    return await xhs_login_qrcode()
+    retired_xiaohongshu()
 
 
 @router.post("/xiaohongshu/refresh")
 async def xiaohongshu_refresh(user: CurrentUser, response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    return await xhs_refresh_qrcode()
+    retired_xiaohongshu()
 
 
 @router.get("/resumes", response_model=list[ResumeRead])
@@ -208,6 +216,17 @@ async def get_jd_image(project_id: UUID, image_id: UUID, user: CurrentUser, db: 
     return {"filename": image.filename, "content_type": image.content_type, "base64": base64.b64encode(image.file_data).decode("ascii")}
 
 
+@router.get("/projects/{project_id}/jd-images/{image_id}/raw")
+async def get_jd_image_raw(project_id: UUID, image_id: UUID, request: Request, user: CurrentUser, db: DBSession):
+    image = await InterviewLibraryService(db).get_project_image(user.id, project_id, image_id)
+    etag = f'"{hashlib.sha256(image.file_data).hexdigest()}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Authorization", "X-Content-Type-Options": "nosniff"}
+    candidates = [value.strip().removeprefix("W/") for value in request.headers.get("if-none-match", "").split(",")]
+    if etag in candidates or "*" in candidates:
+        return Response(status_code=304, headers=headers)
+    return Response(content=image.file_data, media_type=image.content_type, headers=headers)
+
+
 @router.put("/projects/{project_id}/jd", response_model=ProjectRead)
 async def update_project_jd(project_id: UUID, user: CurrentUser, db: DBSession, job_description: str = Form("", max_length=20000), files: list[UploadFile] = File(default=[])):
     from app.core.exceptions import BadRequestError
@@ -271,36 +290,20 @@ async def revise_project_answer(project_id: UUID, data: ProjectAnswerRevisionCre
 
 
 @router.post("/projects/{project_id}/search-questions", response_model=SearchResults)
-async def search_questions(project_id: UUID, user: CurrentUser, db: DBSession, model: Annotated[Any, Depends(get_review_model)]):
-    project = await InterviewLibraryService(db).get_project(user.id, project_id)
-    sources = await search_interview_sources(project.company, project.position)
-    if sources:
-        try:
-            questions = await summarize_sources(model, sources)
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail="面经摘要整理失败，请稍后重试。") from exc
-    else:
-        questions = SourcedQuestions(questions=[])
-    run = await InterviewSearchRecords(db).create_run(user.id, project_id, sources, [q.model_dump() for q in questions.questions])
-    message = "摘要引用数不代表真实面试频率，来源及问题相关性均需打开原文核实。" if sources else "未取得面经结果，可能是搜索引擎暂时限制访问或没有匹配内容，请稍后重试。"
-    return SearchResults(id=run.id, sources=sources, questions=questions, message=message, retrieved_at=run.created_at)
+async def search_questions(project_id: UUID, user: CurrentUser):
+    raise HTTPException(status_code=410, detail="请使用“检索面经”查看全网搜索结果。")
 
 
 @router.post("/projects/{project_id}/xiaohongshu-search", response_model=SearchResults)
-async def search_xiaohongshu(project_id: UUID, data: XiaohongshuSearchRequest, user: CurrentUser, db: DBSession, model: Annotated[Any, Depends(get_review_model)]):
+async def search_xiaohongshu(project_id: UUID, data: XiaohongshuSearchRequest, user: CurrentUser):
+    retired_xiaohongshu()
+
+
+@router.post("/projects/{project_id}/search-clues")
+async def search_clues(project_id: UUID, data: ClueSearchRequest, user: CurrentUser, db: DBSession):
     project = await InterviewLibraryService(db).get_project(user.id, project_id)
-    sources = await search_xiaohongshu_sources(project.company, project.position, data.limit)
-    if sources:
-        try:
-            questions = await summarize_sources(model, sources)
-            questions.questions = [question for question in questions.questions if question.evidence]
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail="小红书面经整理失败，请稍后重试。") from exc
-    else:
-        questions = SourcedQuestions(questions=[])
-    run = await InterviewSearchRecords(db).create_run(user.id, project_id, sources, [q.model_dump() for q in questions.questions])
-    message = f"小红书检索取得 {len(sources)} 条可用笔记正文。引用数不代表真实面试频率，请打开原文核实。" if sources else "没有获取到可用的笔记正文；可能没有匹配结果或内容暂不可访问。"
-    return SearchResults(id=run.id, sources=sources, questions=questions, message=message, retrieved_at=run.created_at)
+    sources = await search_interview_sources(project.company, project.position, limit=data.limit)
+    return {"sources": sources}
 
 
 @router.get("/projects/{project_id}/search-runs", response_model=list[SearchRunRead])
@@ -324,7 +327,7 @@ async def question_sources(question_id: UUID, user: CurrentUser, db: DBSession):
 
 
 @router.get("/answers", response_model=list[AnswerVersionRead])
-async def list_library_answers(user: CurrentUser, db: DBSession, skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+async def list_library_answers(user: CurrentUser, db: DBSession, skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
     """Read the owner's answer versions for the continuous question-library view."""
     from app.repositories import interview_library as repo
     return await repo.list_owned(db, InterviewAnswerVersion, user.id, skip=skip, limit=limit)
@@ -336,7 +339,7 @@ async def create_question(data: QuestionCreate, user: CurrentUser, db: DBSession
 
 
 @router.get("/questions", response_model=list[QuestionRead])
-async def list_questions(user: CurrentUser, db: DBSession, category: str | None = Query(default=None, max_length=100), skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+async def list_questions(user: CurrentUser, db: DBSession, category: str | None = Query(default=None, max_length=100), skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
     return await InterviewLibraryService(db).list_questions(user.id, category, skip, limit)
 
 
@@ -348,7 +351,7 @@ async def import_questions(data: QuestionImport, user: CurrentUser, db: DBSessio
     for entry in data.questions:
         question = await service.create_question(user.id, QuestionCreate(content=entry.content, category="通用" if data.source == "用户添加" else "导入", tags=entry.tags, source=data.source))
         if entry.answer.strip():
-            await service.create_answer(user.id, question.id, AnswerVersionCreate(title="导入版", content=entry.answer))
+            await service.create_answer(user.id, question.id, AnswerVersionCreate(title="基础版", content=entry.answer))
         created.append(question)
     return created
 
@@ -374,7 +377,9 @@ async def export_questions(user: CurrentUser, db: DBSession):
             lines.extend([f"来源链接：{question.source_url}", ""])
         for answer in answers_by_question.get(question.id, []):
             context = project_names.get(answer.project_id, "关联岗位") if answer.project_id else "基础版"
-            lines.extend([f"### {answer.title.replace(chr(10), ' ')}（{context}）", "", answer.content, ""])
+            title = answer_version_title(answer.title, answer.project_id).replace(chr(10), " ")
+            heading = title if title == context else f"{title}（{context}）"
+            lines.extend([f"### {heading}", "", answer.content, ""])
     return {"markdown": "\n".join(lines)}
 
 
@@ -401,3 +406,8 @@ async def list_answers(question_id: UUID, user: CurrentUser, db: DBSession, skip
 @router.get("/questions/{question_id}/answers/{answer_id}", response_model=AnswerVersionRead)
 async def get_answer(question_id: UUID, answer_id: UUID, user: CurrentUser, db: DBSession):
     return await InterviewLibraryService(db).get_answer(user.id, question_id, answer_id)
+
+
+@router.patch("/questions/{question_id}/answers/{answer_id}", response_model=AnswerVersionRead)
+async def update_answer(question_id: UUID, answer_id: UUID, data: AnswerVersionUpdate, user: CurrentUser, db: DBSession):
+    return await InterviewLibraryService(db).update_answer(user.id, question_id, answer_id, data)

@@ -15,7 +15,7 @@ class SearchUnavailable(AppException):
     status_code = 503
 
 
-async def search_interview_sources(company: str, position: str) -> list[dict[str, str]]:
+async def search_interview_sources(company: str, position: str, *, limit: int = 10) -> list[dict[str, str]]:
     """Query the configured SearXNG JSON endpoint; no personal facts or JD are sent."""
     endpoint = os.getenv("INTERVIEW_SEARCH_URL", "").strip()
     if not endpoint:
@@ -24,8 +24,9 @@ async def search_interview_sources(company: str, position: str) -> list[dict[str
     if parsed_endpoint.scheme not in ("http", "https") or not parsed_endpoint.hostname or parsed_endpoint.username or parsed_endpoint.password:
         raise SearchUnavailable()
     try:
-        async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
-            async with client.stream("GET", endpoint, params={"q": f"{company} {position} 面试 经验 问题", "format": "json"}) as response:
+        async with httpx.AsyncClient(timeout=12, follow_redirects=False, trust_env=False) as client:
+            query = f"{company} {position} 面试 经验 问题"
+            async with client.stream("GET", endpoint, params={"q": query, "format": "json"}) as response:
                 response.raise_for_status()
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -38,7 +39,7 @@ async def search_interview_sources(company: str, position: str) -> list[dict[str
             raise ValueError("invalid search response")
         unique = set()
         sources = []
-        for item in results[:30]:
+        for item in results[:100]:
             if not isinstance(item, dict):
                 continue
             url = item.get("url")
@@ -50,7 +51,7 @@ async def search_interview_sources(company: str, position: str) -> list[dict[str
             unique.add(url)
             title, snippet = item.get("title"), item.get("content")
             sources.append({"url": url, "title": str(title or "")[:300], "snippet": str(snippet or "")[:1500]})
-            if len(sources) == 10:
+            if len(sources) >= max(1, min(limit, 20)):
                 break
         return sources
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:

@@ -13,10 +13,17 @@ export function useOutlineDragScroll(active: boolean, outlineRef: RefObject<HTML
     if (!active) return;
     const main = outlineRef.current?.closest("main");
     let pointerY: number | null = null;
+    let pointerX: number | null = null;
     let frame = 0;
-    const move = (event: DragEvent) => { pointerY = event.clientY; };
+    const move = (event: DragEvent) => { pointerY = event.clientY; pointerX = event.clientX; };
     const tick = () => {
       if (pointerY !== null) {
+        const outline = outlineRef.current;
+        const outlineRect = outline?.getBoundingClientRect();
+        if (outline && outlineRect && pointerX !== null && pointerX >= outlineRect.left && pointerX <= outlineRect.right && outline.scrollHeight > outline.clientHeight) {
+          const speed = edgeScrollSpeed(pointerY, Math.max(0, outlineRect.top), Math.min(window.innerHeight, outlineRect.bottom));
+          if (speed) { outline.scrollBy(0, speed); frame = window.requestAnimationFrame(tick); return; }
+        }
         const useMain = main && main.scrollHeight > main.clientHeight;
         const rect = useMain ? main.getBoundingClientRect() : null;
         const top = rect ? Math.max(0, rect.top) : 0;

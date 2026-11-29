@@ -5,6 +5,27 @@ const backendFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server-api", () => ({ backendFetch, BackendApiError: class extends Error {} }));
 import { GET, POST, PUT } from "./route";
 
+it("岗位图片使用授权的原始字节与必须校验的私有缓存", async () => {
+  const id = "12345678-1234-1234-1234-123456789012";
+  const path = ["projects", id, "jd-images", id];
+  const anonymous = new NextRequest(`http://localhost/api/interview/${path.join("/")}`, { headers: { "if-none-match": '"abc"' } });
+  expect((await GET(anonymous, { params: Promise.resolve({ path }) })).status).toBe(401);
+  backendFetch.mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png", etag: '"abc"' } }));
+  const request = new NextRequest(`http://localhost/api/interview/${path.join("/")}`, { headers: { cookie: "access_token=test" } });
+  const response = await GET(request, { params: Promise.resolve({ path }) });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-cache");
+  expect(response.headers.get("vary")).toBe("Cookie");
+  expect(response.headers.get("etag")).toBe('"abc"');
+  expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([1, 2, 3]);
+  expect(backendFetch).toHaveBeenCalledWith(`/api/v1/interview-library/${path.join("/")}/raw`, expect.objectContaining({ rawResponse: true, cache: "no-store" }));
+  backendFetch.mockResolvedValue(new Response(null, { status: 304, headers: { etag: '"abc"' } }));
+  const cachedRequest = new NextRequest(`http://localhost/api/interview/${path.join("/")}`, { headers: { cookie: "access_token=test", "if-none-match": '"abc"' } });
+  const cached = await GET(cachedRequest, { params: Promise.resolve({ path }) });
+  expect(cached.status).toBe(304);
+  expect(backendFetch).toHaveBeenLastCalledWith(`/api/v1/interview-library/${path.join("/")}/raw`, expect.objectContaining({ headers: expect.objectContaining({ "If-None-Match": '"abc"' }) }));
+});
+
 it("标签排序接口通过身份代理", async () => {
   backendFetch.mockResolvedValue({ paths: [] });
   const headers = { cookie: "access_token=test", "content-type": "application/json" };
@@ -12,6 +33,16 @@ it("标签排序接口通过身份代理", async () => {
   expect((await GET(get, { params: Promise.resolve({ path: ["tags", "order"] }) })).status).toBe(200);
   const post = new NextRequest("http://localhost/api/interview/tags/reorder", { method: "POST", headers, body: JSON.stringify({ parent: "", paths: ["一", "二"] }) });
   expect((await POST(post, { params: Promise.resolve({ path: ["tags", "reorder"] }) })).status).toBe(200);
+});
+
+it("全网检索通过身份代理，材料整理入口已移除", async () => {
+  backendFetch.mockResolvedValue({ sources: [] });
+  const id = "12345678-1234-1234-1234-123456789012";
+  const request = new NextRequest(`http://localhost/api/interview/projects/${id}/search-clues`, { method: "POST", headers: { cookie: "access_token=test", "content-type": "application/json" }, body: "{}" });
+  expect((await POST(request, { params: Promise.resolve({ path: ["projects", id, "search-clues"] }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenCalledWith(`/api/v1/interview-library/projects/${id}/search-clues`, expect.objectContaining({ method: "POST" }));
+  const removed = new NextRequest(`http://localhost/api/interview/projects/${id}/organize-sources`, { method: "POST", headers: { cookie: "access_token=test" } });
+  expect((await POST(removed, { params: Promise.resolve({ path: ["projects", id, "organize-sources"] }) })).status).toBe(404);
 });
 
 it("岗位文字上下文通过身份代理", async () => {

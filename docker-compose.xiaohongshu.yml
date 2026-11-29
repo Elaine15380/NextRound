@@ -1,6 +1,7 @@
 # Optional local-only read-only MCP; shares the API container's loopback network.
 services:
   interview-xiaohongshu:
+    profiles: ["legacy-xiaohongshu-disabled"]
     build:
       context: ./.local-tools/xiaohongshu-mcp-readonly
       dockerfile: ../../search/xiaohongshu.Dockerfile
@@ -10,6 +11,6 @@ services:
     volumes:
       - ./.local-tools/xiaohongshu-data:/data
     init: true
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       - app

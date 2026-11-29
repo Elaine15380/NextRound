@@ -35,11 +35,11 @@ export default function ChatPage() {
     })();
     return () => { active = false; };
   }, []);
-  if (reviewSession === undefined) return null;
+  if (reviewSession === undefined) return <p role="status" className="p-6 text-sm text-muted-foreground">正在打开聊天…</p>;
   return (
-    <div className="-mx-3 -mt-4 -mb-20 flex min-h-0 flex-1 sm:-mx-6 sm:-mt-8 lg:-mb-8">
+    <div className="-mx-3 -mt-4 flex min-h-0 flex-1 sm:-mx-6 sm:-mt-8 lg:-mb-8">
       <ConversationSidebar />
-      <div className="min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {optimizationError && <p role="alert" className="p-4 text-sm text-destructive">{optimizationError}</p>}
         <ChatContainer reviewSessionId={reviewSession} optimizationPrompt={optimizationPrompt} />
       </div>
