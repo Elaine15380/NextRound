@@ -1,8 +1,8 @@
 import { getRequestConfig } from "next-intl/server";
-export const locales = ["en", "pl"] as const;
+export const locales = ["zh", "en"] as const;
 export type Locale = (typeof locales)[number];
 
-export const defaultLocale: Locale = "en";
+export const defaultLocale: Locale = "zh";
 
 export default getRequestConfig(async ({ requestLocale }) => {
   let locale = await requestLocale;
@@ -20,7 +20,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
 export function getLocaleLabel(locale: Locale): string {
   const labels: Record<Locale, string> = {
     en: "English",
-    pl: "Polski",
+    zh: "简体中文",
   };
   return labels[locale];
 }
@@ -28,7 +28,7 @@ export function getLocaleLabel(locale: Locale): string {
 export function getLocaleFlag(locale: Locale): string {
   const flags: Record<Locale, string> = {
     en: "🇬🇧",
-    pl: "🇵🇱",
+    zh: "🇨🇳",
   };
   return flags[locale];
 }

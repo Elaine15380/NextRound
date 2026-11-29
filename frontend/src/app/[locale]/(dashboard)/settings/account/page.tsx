@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import { useState } from "react";
 import { AlertTriangle, Lock } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +25,7 @@ import { useAuth } from "@/hooks";
 import { apiClient, ApiError } from "@/lib/api-client";
 
 export default function AccountSettingsPage() {
+  const tr = useLanguage();
   const { user, logout } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -36,7 +39,7 @@ export default function AccountSettingsPage() {
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match");
+      toast.error(tr("两次密码不一致", "Passwords do not match"));
       return;
     }
     setSaving(true);
@@ -45,7 +48,7 @@ export default function AccountSettingsPage() {
         current_password: currentPassword,
         new_password: newPassword,
       });
-      toast.success("Password updated");
+      toast.success(tr("密码已更新", "Password updated"));
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -66,11 +69,11 @@ export default function AccountSettingsPage() {
     setDeleting(true);
     try {
       await apiClient.delete(`/users/${user.id}`);
-      toast.success("Account deleted");
+      toast.success(tr("账户已删除", "Account deleted"));
       logout();
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
-        toast.error("Self-delete not enabled. Contact support.");
+        toast.error(tr("未启用自助删除，请联系支持人员。", "Self-delete not enabled. Contact support."));
       } else {
         toast.error(err instanceof ApiError ? err.message : "Failed to delete account");
       }
@@ -82,8 +85,8 @@ export default function AccountSettingsPage() {
   return (
     <div className="space-y-6">
       <SectionCard
-        title="Change password"
-        description="Use a strong, unique password — 8+ characters, mixed case, numbers."
+        title={tr("修改密码", "Change password")}
+        description={tr("使用不少于 8 位、包含大小写字母和数字的独立密码。", "Use a strong, unique password — 8+ characters, mixed case, numbers.")}
         action={
           <Button
             onClick={handleChangePassword}
@@ -95,7 +98,7 @@ export default function AccountSettingsPage() {
         }
       >
         <div className="space-y-4">
-          <FormField label="Current password" htmlFor="current-pw">
+          <FormField label={tr("当前密码", "Current password")} htmlFor="current-pw">
             <Input
               id="current-pw"
               type="password"
@@ -105,7 +108,7 @@ export default function AccountSettingsPage() {
             />
           </FormField>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="New password" htmlFor="new-pw">
+            <FormField label={tr("新密码", "New password")} htmlFor="new-pw">
               <Input
                 id="new-pw"
                 type="password"
@@ -114,7 +117,7 @@ export default function AccountSettingsPage() {
                 autoComplete="new-password"
               />
             </FormField>
-            <FormField label="Confirm new password" htmlFor="confirm-pw">
+            <FormField label={tr("确认新密码", "Confirm new password")} htmlFor="confirm-pw">
               <Input
                 id="confirm-pw"
                 type="password"
@@ -128,37 +131,37 @@ export default function AccountSettingsPage() {
       </SectionCard>
 
       <SectionCard
-        title="Sign out everywhere"
-        description="Revoke every active session including this one. You'll be signed out immediately."
+        title={tr("退出所有设备", "Sign out everywhere")}
+        description={tr("撤销所有活跃会话，包括当前设备，并立即退出。", "Revoke every active session including this one. You'll be signed out immediately.")}
       >
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="outline" size="sm">
               <Lock className="mr-2 h-3.5 w-3.5" />
-              Sign out everywhere
+              {tr("退出所有设备", "Sign out everywhere")}
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Sign out from all devices?</AlertDialogTitle>
+              <AlertDialogTitle>{tr("退出所有设备？", "Sign out from all devices?")}</AlertDialogTitle>
               <AlertDialogDescription>
-                This revokes every active session and signs you out of this device too.
+                {tr("将撤销所有活跃会话，包括当前设备。", "This revokes every active session and signs you out of this device too.")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{tr("取消", "Cancel")}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={async () => {
                   try {
                     await apiClient.delete("/sessions");
-                    toast.success("Signed out from all devices");
+                    toast.success(tr("已退出所有设备", "Signed out from all devices"));
                     logout();
                   } catch {
-                    toast.error("Failed to sign out everywhere");
+                    toast.error(tr("退出所有设备失败", "Failed to sign out everywhere"));
                   }
                 }}
               >
-                Sign out everywhere
+                {tr("退出所有设备", "Sign out everywhere")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -166,18 +169,17 @@ export default function AccountSettingsPage() {
       </SectionCard>
 
       <SectionCard
-        title="Delete account"
-        description="Permanently remove your account, conversations, and uploaded data. This can't be undone."
+        title={tr("删除账户", "Delete account")}
+        description={tr("永久删除账户、对话和上传数据。此操作无法撤销。", "Permanently remove your account, conversations, and uploaded data. This can't be undone.")}
       >
         <div className="border-border bg-muted flex items-start gap-3 rounded-xl border p-4">
           <span className="bg-card border-border text-muted-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border">
             <AlertTriangle className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-foreground text-sm font-semibold">This is irreversible</p>
+            <p className="text-foreground text-sm font-semibold">{tr("此操作无法撤销", "This is irreversible")}</p>
             <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-              All conversations, knowledge base contents, API keys, and personal data will be
-              permanently deleted. Active subscriptions will be canceled.
+              {tr("所有对话、知识库内容、API 密钥和个人数据将被永久删除，活跃订阅将被取消。", "All conversations, knowledge base contents, API keys, and personal data will be permanently deleted. Active subscriptions will be canceled.")}
             </p>
           </div>
         </div>
@@ -185,20 +187,18 @@ export default function AccountSettingsPage() {
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="destructive" size="sm">
-                Delete my account
+                {tr("删除我的账户", "Delete my account")}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+                <AlertDialogTitle>{tr("删除你的账户？", "Delete your account?")}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Your conversations, knowledge base contents, API keys, and all personal data will
-                  be permanently deleted. Active subscriptions will be canceled. This cannot be
-                  undone.
+                  {tr("你的对话、知识库内容、API 密钥及所有个人数据将被永久删除，活跃订阅将被取消。此操作不可撤销。", "Your conversations, knowledge base contents, API keys, and all personal data will be permanently deleted. Active subscriptions will be canceled. This cannot be undone.")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{tr("取消", "Cancel")}</AlertDialogCancel>
                 <AlertDialogAction
                   disabled={deleting}
                   onClick={handleDeleteAccount}

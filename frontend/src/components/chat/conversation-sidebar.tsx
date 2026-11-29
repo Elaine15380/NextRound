@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useConversations } from "@/hooks";
@@ -216,6 +218,7 @@ function ConversationList({
   onLoadMore,
 }: ConversationListProps) {
   const t = useTranslations("chat");
+  const tr = useLanguage();
   const [view, setView] = useState<ConversationView>("active");
   const [shareConversationId, setShareConversationId] = useState<string | null>(null);
 
@@ -252,13 +255,13 @@ function ConversationList({
       <div className="px-3 pb-2">
         <div className="bg-secondary/50 flex rounded-lg p-0.5">
           <ViewTab
-            label="Active"
+            label={tr("进行中", "Active")}
             count={activeCount}
             active={view === "active"}
             onClick={() => setView("active")}
           />
           <ViewTab
-            label="Archived"
+            label={tr("已归档", "Archived")}
             count={archivedCount}
             active={view === "archived"}
             onClick={() => setView("archived")}
@@ -294,10 +297,10 @@ function ConversationList({
               )}
             </span>
             <p className="text-foreground text-sm font-medium">
-              {isArchivedView ? "No archived conversations" : t("noConversations")}
+              {isArchivedView ? tr("暂无已归档对话", "No archived conversations") : t("noConversations")}
             </p>
             <p className="text-muted-foreground mt-1 text-xs">
-              {isArchivedView ? "Conversations you archive will appear here." : t("startNewChat")}
+              {isArchivedView ? tr("归档的对话会显示在这里。", "Conversations you archive will appear here.") : t("startNewChat")}
             </p>
           </div>
         ) : (
@@ -337,6 +340,7 @@ interface ConversationSidebarProps {
 
 export function ConversationSidebar({ className }: ConversationSidebarProps) {
   const t = useTranslations("chat");
+  const tr = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { isOpen, close } = useChatSidebarStore();
   const {
@@ -383,7 +387,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
           size="sm"
           className="mb-4 h-10 w-10 p-0"
           onClick={() => setIsCollapsed(false)}
-          aria-label="Expand conversations sidebar"
+          aria-label={tr("展开对话侧栏", "Expand conversations sidebar")}
         >
           <ChevronRight className="h-4 w-4" aria-hidden />
         </Button>
@@ -392,8 +396,8 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
           size="sm"
           className="h-10 w-10 p-0"
           onClick={startNewChat}
-          title="New Chat"
-          aria-label="New chat"
+          title={tr("新建对话", "New Chat")}
+          aria-label={tr("新建对话", "New chat")}
         >
           <SquarePen className="h-4 w-4" aria-hidden />
         </Button>
@@ -413,7 +417,7 @@ export function ConversationSidebar({ className }: ConversationSidebarProps) {
             size="sm"
             className="h-8 w-8 p-0"
             onClick={() => setIsCollapsed(true)}
-            aria-label="Collapse conversations sidebar"
+            aria-label={tr("收起对话侧栏", "Collapse conversations sidebar")}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>

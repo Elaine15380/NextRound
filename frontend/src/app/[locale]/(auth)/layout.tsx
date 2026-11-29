@@ -1,23 +1,26 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, ClipboardCheck, Target } from "lucide-react";
+import { getLocale } from "next-intl/server";
+import { LanguageSwitcherIcon } from "@/components/language-switcher";
 
 import { APP_NAME, ROUTES } from "@/lib/constants";
 
-const steps = [
-  { icon: Target, title: "准备面试", description: "结合岗位描述和你的简历，梳理值得准备的问题。" },
-  { icon: BookOpen, title: "积累回答", description: "打磨逐字稿，为不同岗位保存适合的回答版本。" },
-  { icon: ClipboardCheck, title: "面试复盘", description: "整理面试记录，回顾表现，持续完善问题库。" },
-];
-
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
+export default async function AuthLayout({ children }: { children: React.ReactNode }) {
+  const zh = (await getLocale()) === "zh";
+  const steps = [
+    { icon: Target, title: zh ? "准备面试" : "Prepare for interviews", description: zh ? "结合岗位描述和你的简历，梳理值得准备的问题。" : "Prepare questions based on the role and your resume." },
+    { icon: BookOpen, title: zh ? "积累回答" : "Build your answers", description: zh ? "打磨逐字稿，为不同岗位保存适合的回答版本。" : "Refine your answers and save versions for different roles." },
+    { icon: ClipboardCheck, title: zh ? "面试复盘" : "Review interviews", description: zh ? "整理面试记录，回顾表现，持续完善问题库。" : "Review your interviews and improve your question bank." },
+  ];
   return (
     <div className="bg-background text-foreground min-h-dvh lg:grid lg:grid-cols-[1.1fr_minmax(0,560px)]">
       <main id="main" className="theme-light bg-background text-foreground relative flex min-h-dvh flex-col">
-        <header className="flex h-14 shrink-0 items-center px-6 sm:px-10">
+        <header className="flex h-14 shrink-0 items-center justify-between px-6 sm:px-10">
           <Link href={ROUTES.HOME} className="font-display text-foreground inline-flex items-center gap-2 text-base font-bold tracking-tight">
             <span aria-hidden className="bg-brand inline-block h-2.5 w-2.5 rounded-full" />
             {APP_NAME}
           </Link>
+          <LanguageSwitcherIcon />
         </header>
         <div className="flex flex-1 items-center justify-center px-6 py-4 sm:px-10">
           <div className="w-full max-w-md">{children}</div>
@@ -34,9 +37,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             <div className="bg-brand/[0.1] absolute -bottom-20 -left-10 h-72 w-80 rounded-full blur-[120px]" />
           </div>
           <div className="relative z-10 mx-auto w-full max-w-md">
-            <p className="text-brand text-xs font-semibold tracking-[0.2em] uppercase">Your interview companion</p>
-            <h2 className="mt-4 text-4xl leading-tight font-semibold tracking-tight xl:text-5xl">每一次面试，<br />都更有准备。</h2>
-            <p className="text-foreground/65 mt-4 text-sm leading-relaxed">从了解岗位到面试复盘，把你的经历和每次练习积累成下一次的底气。</p>
+            <p className="text-brand text-xs font-semibold tracking-[0.2em] uppercase">{zh ? "你的面试助手" : "Your interview companion"}</p>
+            <h2 className="mt-4 text-4xl leading-tight font-semibold tracking-tight xl:text-5xl">{zh ? <>每一次面试，<br />都更有准备。</> : <>Be ready for<br />your next interview.</>}</h2>
+            <p className="text-foreground/65 mt-4 text-sm leading-relaxed">{zh ? "从了解岗位到面试复盘，把你的经历和每次练习积累成下一次的底气。" : "Turn your experience and every practice session into confidence for your next interview."}</p>
             <div className="mt-7 space-y-3">
               {steps.map(({ icon: Icon, title, description }, index) => (
                 <div key={title} className="border-foreground/10 bg-card/35 flex items-start gap-4 rounded-2xl border p-4">
@@ -45,7 +48,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
                 </div>
               ))}
             </div>
-            <p className="text-foreground/50 mt-6 flex items-center gap-2 text-xs">为下一轮，准备得更从容 <ArrowRight size={14} aria-hidden /></p>
+            <p className="text-foreground/50 mt-6 flex items-center gap-2 text-xs">{zh ? "为下一轮，准备得更从容" : "Prepare for your next round with confidence"} <ArrowRight size={14} aria-hidden /></p>
           </div>
         </div>
       </aside>

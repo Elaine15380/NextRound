@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import { useCallback, useEffect, useState } from "react";
 import { Download, ExternalLink, X } from "lucide-react";
 
@@ -19,6 +21,7 @@ const STORAGE_KEY = "filePreviewPanelWidth";
  * edge to resize, and the chosen width persists across sessions.
  */
 export function FilePreviewPanel() {
+  const tr = useLanguage();
   const file = useFilePreviewStore((s) => s.file);
   const close = useFilePreviewStore((s) => s.close);
 
@@ -77,12 +80,12 @@ export function FilePreviewPanel() {
     <aside
       className="border-foreground/10 bg-card relative flex h-full max-w-full shrink-0 flex-col border-l"
       style={{ width: `${width}px` }}
-      aria-label="File preview"
+      aria-label={tr("文件预览", "File preview")}
     >
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize file preview"
+        aria-label={tr("调整预览宽度", "Resize file preview")}
         onMouseDown={onMouseDown}
         className={cn(
           "group absolute top-0 left-0 z-20 h-full w-1.5 -translate-x-1/2 cursor-col-resize",
@@ -109,14 +112,14 @@ export function FilePreviewPanel() {
           target="_blank"
           rel="noopener noreferrer"
           className="text-foreground/55 hover:bg-foreground/5 hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors"
-          title="Open in new tab"
+          title={tr("在新标签页打开", "Open in new tab")}
         >
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
         <a
           href={downloadUrl}
           className="text-foreground/55 hover:bg-foreground/5 hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors"
-          title="Download"
+          title={tr("下载", "Download")}
         >
           <Download className="h-3.5 w-3.5" />
         </a>
@@ -124,8 +127,8 @@ export function FilePreviewPanel() {
           type="button"
           onClick={close}
           className="text-foreground/55 hover:bg-foreground/5 hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors"
-          aria-label="Close preview"
-          title="Close"
+          aria-label={tr("关闭预览", "Close preview")}
+          title={tr("关闭", "Close")}
         >
           <X className="h-4 w-4" />
         </button>

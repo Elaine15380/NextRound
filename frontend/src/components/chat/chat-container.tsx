@@ -19,6 +19,7 @@ import { useConversations } from "@/hooks";
 import { useSlashCommands } from "@/hooks";
 import { apiClient } from "@/lib/api-client";
 import { ANSWER_OPTIMIZATION_KEY } from "@/lib/answer-optimization-chat";
+import { useLanguage } from "@/lib/ui-language";
 
 const SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 150;
 
@@ -316,6 +317,7 @@ function ChatUI({
   onAnswerQuestions,
   onStop,
 }: ChatUIProps) {
+  const tr = useLanguage();
   const tc = useTranslations("common");
   return (
     <div className="flex min-h-0 w-full flex-1">
@@ -396,7 +398,7 @@ function ChatUI({
             </div>
           </div>
           <p className="text-foreground/40 mt-2 text-center font-mono text-[10px] tracking-wider uppercase">
-            AI can make mistakes. Verify important information.
+            {tr("AI 可能出错，请核实重要信息。", "AI can make mistakes. Verify important information.")}
           </p>
         </div>
       </div>

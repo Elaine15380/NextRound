@@ -5,8 +5,10 @@ import { ChatContainer, ConversationSidebar } from "@/components/chat";
 import { useChatStore, useConversationStore } from "@/stores";
 import { ANSWER_OPTIMIZATION_KEY, buildAnswerOptimizationPrompt, type AnswerOptimization } from "@/lib/answer-optimization-chat";
 import { apiClient } from "@/lib/api-client";
+import { useLanguage } from "@/lib/ui-language";
 
 export default function ChatPage() {
+  const tr = useLanguage();
   const [reviewSession, setReviewSession] = useState<string | null | undefined>(undefined);
   const [optimizationPrompt, setOptimizationPrompt] = useState<string | null>(null);
   const [optimizationError, setOptimizationError] = useState("");
@@ -35,7 +37,7 @@ export default function ChatPage() {
     })();
     return () => { active = false; };
   }, []);
-  if (reviewSession === undefined) return <p role="status" className="p-6 text-sm text-muted-foreground">正在打开聊天…</p>;
+  if (reviewSession === undefined) return <p role="status" className="p-6 text-sm text-muted-foreground">{tr("正在打开聊天…", "Opening chat…")}</p>;
   return (
     <div className="-mx-3 -mt-4 flex min-h-0 flex-1 sm:-mx-6 sm:-mt-8 lg:-mb-8">
       <ConversationSidebar />

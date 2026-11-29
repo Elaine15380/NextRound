@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useLanguage } from "@/lib/ui-language";
 import { ArrowLeft, ArrowRight, Mail } from "lucide-react";
 
 import { Button, Input, Label } from "@/components/ui";
@@ -11,6 +12,7 @@ import { ROUTES } from "@/lib/constants";
 import { EMAIL_RE } from "@/lib/utils";
 
 export function ForgotPasswordForm() {
+  const tr = useLanguage();
   const t = useTranslations("auth");
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -50,13 +52,12 @@ export function ForgotPasswordForm() {
           <Mail className="text-foreground h-6 w-6" />
         </div>
         <div className="space-y-2">
-          <span className="eyebrow text-foreground/55">Check your inbox</span>
+          <span className="eyebrow text-foreground/55">{tr("请检查邮箱", "Check your inbox")}</span>
           <h1 className="text-display-md text-foreground [&_em]:font-accent [&_em]:font-normal [&_em]:italic">
-            Link sent. <em>On its way.</em>
+            {tr("重置链接已发送。", "Reset link sent.")}
           </h1>
           <p className="text-foreground/70 text-sm">
-            If an account exists for <span className="text-foreground font-medium">{email}</span>,
-            you&apos;ll get a reset link in a moment. It expires in 1 hour.
+            {tr("如果该邮箱已注册，我们会发送有效期为 1 小时的重置链接：", "If an account exists for this email, a reset link valid for one hour will be sent:")} <span className="text-foreground font-medium">{email}</span>
           </p>
         </div>
         <Link
@@ -64,7 +65,7 @@ export function ForgotPasswordForm() {
           className="text-foreground/65 hover:text-foreground inline-flex items-center gap-2 text-sm font-medium"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to sign in
+          {tr("返回登录", "Back to sign in")}
         </Link>
       </div>
     );
@@ -73,12 +74,12 @@ export function ForgotPasswordForm() {
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <span className="eyebrow text-foreground/55">Forgot password?</span>
+        <span className="eyebrow text-foreground/55">{tr("忘记密码？", "Forgot password?")}</span>
         <h1 className="text-display-md text-foreground [&_em]:font-accent [&_em]:font-normal [&_em]:italic">
-          Happens to the <em>best of us.</em>
+          {tr("重置你的密码。", "Reset your password.")}
         </h1>
         <p className="text-foreground/65 text-sm">
-          Drop your email below — we&apos;ll send you a one-time link to set a new password.
+          {tr("输入邮箱，我们会发送一次性重置链接。", "Enter your email and we’ll send you a one-time reset link.")}
         </p>
       </div>
 

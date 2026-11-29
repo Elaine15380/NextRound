@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import { useEffect, useMemo, useState } from "react";
 import { CreditCard, MessageSquare, Sparkles, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -74,6 +76,13 @@ function savePrefs(prefs: Prefs) {
 }
 
 export default function NotificationsSettingsPage() {
+  const tr = useLanguage();
+  const categoryText: Record<string, [string, string]> = {
+    billing: ["账单", "订阅续费、支付失败和额度不足提醒。"],
+    members: ["团队动态", "邀请被接受，以及成员加入或离开。"],
+    security: ["安全提醒", "新设备登录、密码更改和异常活动。"],
+    product: ["产品更新", "新功能、版本说明和使用提示。"],
+  };
   const [prefs, setPrefs] = useState<Prefs>(defaultPrefs);
   const [dirty, setDirty] = useState(false);
   const initialPrefs = useMemo(loadPrefs, []);
@@ -96,7 +105,7 @@ export default function NotificationsSettingsPage() {
 
   const handleSave = () => {
     savePrefs(prefs);
-    toast.success("Notification preferences saved");
+    toast.success(tr("通知偏好已保存", "Notification preferences saved"));
     setDirty(false);
   };
 
@@ -108,15 +117,15 @@ export default function NotificationsSettingsPage() {
   return (
     <div className="space-y-6">
       <SectionCard
-        title="Notification preferences"
-        description="Pick which events we send by email versus only show in-app."
+        title={tr("通知偏好", "Notification preferences")}
+        description={tr("选择哪些通知通过邮件发送，哪些仅在应用内显示。", "Pick which events we send by email versus only show in-app.")}
         action={
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={handleReset}>
-              Reset to defaults
+              {tr("恢复默认", "Reset to defaults")}
             </Button>
             <Button onClick={handleSave} disabled={!dirty} size="sm">
-              Save changes
+              {tr("保存修改", "Save changes")}
             </Button>
           </div>
         }
@@ -124,13 +133,13 @@ export default function NotificationsSettingsPage() {
         <div className="border-border overflow-hidden rounded-xl border">
           <div className="border-border bg-muted grid grid-cols-[1fr_70px_70px] items-center gap-2 border-b px-5 py-3 sm:grid-cols-[1.5fr_90px_90px]">
             <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
-              Category
+              {tr("类别", "Category")}
             </span>
             <span className="text-muted-foreground text-center text-[11px] font-medium tracking-wide uppercase">
-              Email
+              {tr("邮箱", "Email")}
             </span>
             <span className="text-muted-foreground text-center text-[11px] font-medium tracking-wide uppercase">
-              In-app
+              {tr("应用内", "In-app")}
             </span>
           </div>
           <ul className="divide-border divide-y">
@@ -146,9 +155,9 @@ export default function NotificationsSettingsPage() {
                       <c.icon className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-foreground text-sm font-medium">{c.label}</p>
+                      <p className="text-foreground text-sm font-medium">{tr(categoryText[c.key]?.[0] || c.label, c.label)}</p>
                       <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                        {c.description}
+                        {tr(categoryText[c.key]?.[1] || c.description, c.description)}
                       </p>
                     </div>
                   </div>
@@ -156,14 +165,14 @@ export default function NotificationsSettingsPage() {
                     <Switch
                       checked={p.email}
                       onCheckedChange={() => toggle(c.key, "email")}
-                      aria-label={`Email notifications for ${c.label}`}
+                      aria-label={tr(`${categoryText[c.key]?.[0] || c.label}邮件通知`, `Email notifications for ${c.label}`)}
                     />
                   </div>
                   <div className="flex justify-center">
                     <Switch
                       checked={p.inApp}
                       onCheckedChange={() => toggle(c.key, "inApp")}
-                      aria-label={`In-app notifications for ${c.label}`}
+                      aria-label={tr(`${categoryText[c.key]?.[0] || c.label}应用内通知`, `In-app notifications for ${c.label}`)}
                     />
                   </div>
                 </li>
@@ -172,8 +181,7 @@ export default function NotificationsSettingsPage() {
           </ul>
         </div>
         <p className="text-muted-foreground mt-4 text-xs leading-relaxed">
-          Preferences are stored locally for now. Backend wiring required (
-          <code className="font-mono">/users/me/notifications</code>) to sync across devices.
+          {tr("通知偏好当前仅保存在本设备。", "Notification preferences are currently saved on this device only.")}
         </p>
       </SectionCard>
     </div>

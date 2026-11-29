@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Globe, Monitor, Smartphone, Trash2 } from "lucide-react";
@@ -33,6 +35,7 @@ function DeviceIcon({ type }: { type?: string | null }) {
 }
 
 export default function ProfileSettingsPage() {
+  const tr = useLanguage();
   const { user } = useAuth();
   const { setUser, bumpAvatarVersion, avatarVersion } = useAuthStore();
 
@@ -87,7 +90,7 @@ export default function ProfileSettingsPage() {
       }
       const updated = await apiClient.patch<User>("/users/me", payload);
       setUser(updated);
-      toast.success("Profile updated");
+      toast.success(tr("个人资料已更新", "Profile updated"));
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to update profile");
     } finally {
@@ -115,7 +118,7 @@ export default function ProfileSettingsPage() {
       const updated = await res.json();
       setUser(updated);
       bumpAvatarVersion();
-      toast.success("Avatar updated");
+      toast.success(tr("头像已更新", "Avatar updated"));
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to upload avatar"));
     } finally {
@@ -127,9 +130,9 @@ export default function ProfileSettingsPage() {
     try {
       await apiClient.delete(`/sessions/${sessionId}`);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      toast.success("Session revoked");
+      toast.success(tr("会话已撤销", "Session revoked"));
     } catch {
-      toast.error("Failed to revoke session");
+      toast.error(tr("撤销会话失败", "Failed to revoke session"));
     }
   };
 
@@ -137,9 +140,9 @@ export default function ProfileSettingsPage() {
     try {
       await apiClient.delete("/sessions");
       setSessions((prev) => prev.filter((s) => s.is_current));
-      toast.success("All other sessions revoked");
+      toast.success(tr("已撤销其他所有会话", "All other sessions revoked"));
     } catch {
-      toast.error("Failed to revoke sessions");
+      toast.error(tr("撤销会话失败", "Failed to revoke sessions"));
     }
   };
 
@@ -150,8 +153,8 @@ export default function ProfileSettingsPage() {
   return (
     <div className="space-y-6">
       <SectionCard
-        title="Avatar"
-        description="Square images look best. Up to 2MB. JPG, PNG, WEBP, or GIF."
+        title={tr("头像", "Avatar")}
+        description={tr("建议使用方形图片，支持 JPG、PNG、WEBP 或 GIF，最大 2 MB。", "Square images look best. Up to 2MB. JPG, PNG, WEBP, or GIF.")}
       >
         <div className="flex items-center gap-5">
           <button
@@ -209,8 +212,8 @@ export default function ProfileSettingsPage() {
       </SectionCard>
 
       <SectionCard
-        title="Personal info"
-        description="Visible to teammates in shared organizations."
+        title={tr("个人信息", "Personal info")}
+        description={tr("共享组织中的成员可见。", "Visible to teammates in shared organizations.")}
         action={
           <Button onClick={handleSaveProfile} disabled={saving} size="sm">
             {saving ? "Saving…" : "Save changes"}
@@ -218,18 +221,18 @@ export default function ProfileSettingsPage() {
         }
       >
         <div className="space-y-4">
-          <FormField label="Display name" htmlFor="profile-name">
+          <FormField label={tr("显示名称", "Display name")} htmlFor="profile-name">
             <Input
               id="profile-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="How should we call you?"
+              placeholder={tr("如何称呼你？", "How should we call you?")}
             />
           </FormField>
           <FormField
-            label="Email"
+            label={tr("邮箱", "Email")}
             htmlFor="profile-email"
-            description="Changing email may require re-verification depending on your auth setup."
+            description={tr("更改邮箱可能需要重新验证。", "Changing email may require re-verification depending on your auth setup.")}
           >
             <Input
               id="profile-email"
@@ -243,26 +246,26 @@ export default function ProfileSettingsPage() {
 
       {sessionsAvailable && (
         <SectionCard
-          title="Active sessions"
-          description="Devices currently signed in to your account."
+          title={tr("活跃会话", "Active sessions")}
+          description={tr("当前登录你账户的设备。", "Devices currently signed in to your account.")}
           action={
             sessions.filter((s) => !s.is_current).length > 0 ? (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="outline" size="sm">
-                    Revoke all others
+                    {tr("撤销其他所有会话", "Revoke all others")}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Revoke all other sessions?</AlertDialogTitle>
+                    <AlertDialogTitle>{tr("撤销其他所有会话？", "Revoke all other sessions?")}</AlertDialogTitle>
                     <AlertDialogDescription>
-                      Every device signed in to your account will be signed out, except this one.
+                      {tr("除当前设备外，所有已登录设备都将退出。", "Every device signed in to your account will be signed out, except this one.")}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleRevokeAll}>Revoke all</AlertDialogAction>
+                    <AlertDialogCancel>{tr("取消", "Cancel")}</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleRevokeAll}>{tr("撤销全部", "Revoke all")}</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
@@ -276,7 +279,7 @@ export default function ProfileSettingsPage() {
               ))}
             </div>
           ) : sessions.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No session data available.</p>
+            <p className="text-muted-foreground text-sm">{tr("暂无会话数据。", "No session data available.")}</p>
           ) : (
             <ul className="space-y-2">
               {sessions.map((session) => (
@@ -296,7 +299,7 @@ export default function ProfileSettingsPage() {
                         <span className="truncate">{session.device_name || "Unknown device"}</span>
                         {session.is_current && (
                           <span className="bg-card border-border text-muted-foreground inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
-                            Current
+                            {tr("当前设备", "Current")}
                           </span>
                         )}
                       </p>
@@ -312,8 +315,8 @@ export default function ProfileSettingsPage() {
                       size="sm"
                       className="text-muted-foreground hover:text-destructive h-8 shrink-0"
                       onClick={() => handleRevokeSession(session.id)}
-                      title="Revoke session"
-                      aria-label="Revoke session"
+                      title={tr("撤销会话", "Revoke session")}
+                      aria-label={tr("撤销会话", "Revoke session")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>

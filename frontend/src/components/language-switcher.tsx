@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  * Build a path for the given locale, preserving the rest of the route.
  * Handles `localePrefix: "as-needed"` — default locale has no prefix.
  */
-function buildLocalizedPath(pathname: string, newLocale: Locale): string {
+export function buildLocalizedPath(pathname: string, newLocale: Locale): string {
   const segments = pathname.split("/").filter(Boolean);
   const first = segments[0];
   if (first && (locales as readonly string[]).includes(first)) {
@@ -31,8 +31,12 @@ function buildLocalizedPath(pathname: string, newLocale: Locale): string {
   return rest ? `/${newLocale}/${rest}` : `/${newLocale}`;
 }
 
+export function buildLocalizedUrl(pathname: string, newLocale: Locale, search: string, hash: string): string {
+  return `${buildLocalizedPath(pathname, newLocale)}${search}${hash}`;
+}
+
 /**
- * Default language switcher — segmented pills (EN | PL).
+ * Default language switcher — segmented language buttons.
  * Used in the dashboard footer / settings, where space allows two buttons.
  */
 export function LanguageSwitcher() {
@@ -41,7 +45,9 @@ export function LanguageSwitcher() {
   const pathname = usePathname();
 
   const handleChange = (newLocale: Locale) => {
-    router.push(buildLocalizedPath(pathname, newLocale));
+    if (newLocale === locale || !window.dispatchEvent(new Event("nextround:language-change", { cancelable: true }))) return;
+    document.cookie = `NEXT_LOCALE=${newLocale}; path=/; max-age=31536000; samesite=lax`;
+    router.push(buildLocalizedUrl(pathname, newLocale, window.location.search, window.location.hash));
   };
 
   return (
@@ -95,7 +101,9 @@ export function LanguageSwitcherCompact() {
   }, [open]);
 
   const handleChange = (newLocale: Locale) => {
-    router.push(buildLocalizedPath(pathname, newLocale));
+    if (newLocale === locale || !window.dispatchEvent(new Event("nextround:language-change", { cancelable: true }))) return;
+    document.cookie = `NEXT_LOCALE=${newLocale}; path=/; max-age=31536000; samesite=lax`;
+    router.push(buildLocalizedUrl(pathname, newLocale, window.location.search, window.location.hash));
     setOpen(false);
   };
 
@@ -104,7 +112,7 @@ export function LanguageSwitcherCompact() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Language"
+        aria-label={locale === "zh" ? "切换语言" : "Language"}
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
@@ -181,7 +189,9 @@ export function LanguageSwitcherIcon() {
   const pathname = usePathname();
 
   const handleChange = (newLocale: Locale) => {
-    router.push(buildLocalizedPath(pathname, newLocale));
+    if (newLocale === locale || !window.dispatchEvent(new Event("nextround:language-change", { cancelable: true }))) return;
+    document.cookie = `NEXT_LOCALE=${newLocale}; path=/; max-age=31536000; samesite=lax`;
+    router.push(buildLocalizedUrl(pathname, newLocale, window.location.search, window.location.hash));
   };
 
   return (
@@ -189,7 +199,7 @@ export function LanguageSwitcherIcon() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Language"
+          aria-label={locale === "zh" ? "切换语言" : "Language"}
           className={cn(
             "text-muted-foreground hover:text-foreground hover:bg-accent",
             "focus-visible:ring-ring inline-flex h-9 w-9 items-center justify-center rounded-lg",

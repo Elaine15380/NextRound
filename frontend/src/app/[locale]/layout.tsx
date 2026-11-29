@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { CookieBanner } from "@/components/marketing/cookie-banner";
 import { locales, type Locale } from "@/i18n";
+import { LocaleHtmlLang } from "@/components/locale-html-lang";
 import { OG_LOCALE, SITE } from "@/lib/seo";
 
 import { Providers } from "../providers";
@@ -57,6 +58,7 @@ export default async function LocaleLayout({
   return (
     <Providers>
       <NextIntlClientProvider messages={messages}>
+        <LocaleHtmlLang locale={locale} />
         <a href="#main" className="skip-link">
           {t("skipToContent")}
         </a>

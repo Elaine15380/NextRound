@@ -45,7 +45,7 @@ export function LoginForm() {
       <div className="space-y-2">
         <span className="eyebrow text-foreground/55">{t("welcomeBack")}</span>
         <h1 className="text-foreground text-3xl font-semibold tracking-tight sm:text-4xl">
-          登录 NextRound
+          {t("login")} NextRound
         </h1>
         <p className="text-foreground/65 text-sm">
           {t("noAccount")}{" "}

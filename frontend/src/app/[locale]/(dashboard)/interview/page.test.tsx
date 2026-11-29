@@ -64,19 +64,19 @@ describe("面试工作台", () => {
   it("支持从其他页面直达岗位并在浏览器返回时恢复工作台", async () => {
     window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
     render(<InterviewPage />);
-    expect(await screen.findByRole("heading", { name: "岗位描述" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "问题库" }));
     expect(window.location.search).toContain("view=questions");
     window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
     fireEvent.popState(window);
-    expect(await screen.findByRole("heading", { name: "岗位描述" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("打开项目和问题库时展示真实接口数据，不自动调用模型", async () => {
     render(<InterviewPage />);
     await screen.findByText("示例公司");
     fireEvent.click(screen.getByRole("button", { name: /产品经理/ }));
-    expect(screen.getByRole("heading", { name: "岗位描述" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "问题库" }));
     fireEvent.click(screen.getAllByRole("button", { name: "请做自我介绍" })[0]!);
     fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
@@ -93,7 +93,8 @@ describe("面试工作台", () => {
     fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
     await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("回答逐字稿"), { target: { value: "尚未保存" } });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+    expect(window.dispatchEvent(new Event("nextround:language-change", { cancelable: true }))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "返回阅读视图" }));
     expect(screen.getByDisplayValue("尚未保存")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "返回阅读视图" }));

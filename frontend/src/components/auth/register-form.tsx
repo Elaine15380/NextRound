@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useLanguage } from "@/lib/ui-language";
 import { toast } from "sonner";
 import { ArrowRight, Check, X } from "lucide-react";
 
@@ -15,6 +16,7 @@ import { ROUTES } from "@/lib/constants";
 import { EMAIL_RE, getPasswordStrength } from "@/lib/utils";
 
 export function RegisterForm() {
+  const tr = useLanguage();
   const t = useTranslations("auth");
   const router = useRouter();
   const { register } = useAuth();
@@ -69,7 +71,7 @@ export function RegisterForm() {
       <div className="space-y-2">
         <span className="eyebrow text-foreground/55">{t("getStarted")}</span>
         <h1 className="text-display-md text-foreground [&_em]:font-accent [&_em]:font-normal [&_em]:italic">
-          Create your <em>workspace.</em>
+          {tr("创建你的工作空间。", "Create your workspace.")}
         </h1>
         <p className="text-foreground/65 text-sm">
           {t("hasAccount")}{" "}

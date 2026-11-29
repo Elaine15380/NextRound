@@ -172,7 +172,7 @@ export function Header() {
             <Search className="h-[1.1rem] w-[1.1rem]" />
             <span className="sr-only">{tc("search")}</span>
           </button>
-          <div className="ml-0.5 hidden items-center sm:flex">
+          <div className="ml-0.5 flex items-center">
             <LanguageSwitcherIcon />
           </div>
           <ThemeToggle className="text-muted-foreground hover:text-foreground hover:bg-accent h-9 w-9 rounded-lg [&_svg]:size-[1.1rem]" />

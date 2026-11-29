@@ -14,6 +14,7 @@ import {
   type SlashCommandContext,
 } from "./slash-commands";
 import { SlashCommandPalette } from "./slash-command-palette";
+import { useLanguage } from "@/lib/ui-language";
 
 interface ChatInputProps {
   onSend: (message: string, fileIds?: string[], files?: FileUploadResponse[]) => void;
@@ -35,6 +36,7 @@ export function ChatInput({
   slashContext,
   commands,
 }: ChatInputProps) {
+  const tr = useLanguage();
   const [message, setMessage] = useState("");
   const [attachedFiles, setAttachedFiles] = useState<FileUploadResponse[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -45,6 +47,15 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+
+  useEffect(() => {
+    const guard = (event: Event) => {
+      if (event.defaultPrevented) return;
+      if ((message.trim() || attachedFiles.length > 0) && !window.confirm(tr("聊天输入框中有未发送的内容，切换语言将丢失这些内容。确定继续吗？", "Your unsent message will be lost when switching languages. Continue?"))) event.preventDefault();
+    };
+    window.addEventListener("nextround:language-change", guard);
+    return () => window.removeEventListener("nextround:language-change", guard);
+  }, [message, attachedFiles, tr]);
 
   const showPalette = !!slashContext && message.startsWith("/") && !message.includes("\n");
   const allCommands = commands ?? BUILTIN_COMMANDS;
@@ -145,7 +156,7 @@ export function ChatInput({
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      toast.info("Voice input is only supported in Chrome. Use Chrome for speech-to-text.");
+      toast.info(tr("当前浏览器不支持语音输入，请使用支持语音识别的浏览器。", "Voice input is not supported in this browser."));
       return;
     }
 
@@ -179,21 +190,21 @@ export function ChatInput({
 
     recognition.onerror = () => {
       setIsListening(false);
-      toast.error("Speech recognition error");
+      toast.error(tr("语音识别失败", "Speech recognition error"));
     };
 
     recognitionRef.current = recognition;
     recognition.start();
     setIsListening(true);
     finalTranscript = message;
-  }, [isListening, message]);
+  }, [isListening, message, tr]);
 
   // File upload to backend — shared by the file picker and drag-and-drop.
   const uploadFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
     for (const file of files) {
       if (file.size > MAX_UPLOAD_SIZE_MB * 1024 * 1024) {
-        toast.error(`${file.name}: File too large. Maximum ${MAX_UPLOAD_SIZE_MB}MB.`);
+        toast.error(`${file.name}: ${tr(`文件过大，最大 ${MAX_UPLOAD_SIZE_MB} MB。`, `File too large. Maximum ${MAX_UPLOAD_SIZE_MB} MB.`)}`);
         continue;
       }
 
@@ -202,12 +213,12 @@ export function ChatInput({
         const result = await uploadFile(file);
         setAttachedFiles((prev) => [...prev, result]);
       } catch (err) {
-        toast.error(`${file.name}: ${getErrorMessage(err, "Upload failed")}`);
+        toast.error(`${file.name}: ${getErrorMessage(err, tr("上传失败", "Upload failed"))}`);
       } finally {
         setIsUploading(false);
       }
     }
-  }, []);
+  }, [tr]);
 
   const handleFileSelect = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -328,7 +339,7 @@ export function ChatInput({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Type a message..."
+          placeholder={tr("输入消息…", "Type a message...")}
           disabled={disabled}
           rows={1}
           className="placeholder:text-muted-foreground min-h-[40px] flex-1 resize-none scrollbar-thin bg-transparent py-2.5 text-sm focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:text-base"
@@ -342,8 +353,8 @@ export function ChatInput({
             onClick={toggleMic}
             disabled={disabled}
             className="h-9 w-9"
-            title={isListening ? "Stop recording" : "Voice input"}
-            aria-label={isListening ? "Stop recording" : "Voice input"}
+            title={isListening ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
+            aria-label={isListening ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
           >
             {isListening ? (
               <MicOff className="h-4 w-4 animate-pulse text-red-500" />
@@ -359,8 +370,8 @@ export function ChatInput({
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled || isUploading}
             className="h-9 w-9"
-            title="Attach file"
-            aria-label="Attach file"
+            title={tr("添加附件", "Attach file")}
+            aria-label={tr("添加附件", "Attach file")}
           >
             {isUploading ? (
               <Spinner className="text-muted-foreground h-4 w-4" />
@@ -383,10 +394,10 @@ export function ChatInput({
               size="icon"
               onClick={onStop}
               className="h-9 w-9 rounded-lg"
-              title="Stop generating"
+              title={tr("停止生成", "Stop generating")}
             >
               <span className="h-3 w-3 rounded-[3px] bg-current" aria-hidden="true" />
-              <span className="sr-only">Stop generating</span>
+              <span className="sr-only">{tr("停止生成", "Stop generating")}</span>
             </Button>
           ) : (
             <Button
@@ -396,7 +407,7 @@ export function ChatInput({
               className="h-9 w-9 rounded-lg"
             >
               {isProcessing ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-              <span className="sr-only">Send message</span>
+              <span className="sr-only">{tr("发送消息", "Send message")}</span>
             </Button>
           )}
         </div>

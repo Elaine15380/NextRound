@@ -2,6 +2,21 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parseQuestions, QuestionLibraryTools } from "./question-library-tools";
 
+it("识别英文 Question 和 Answer 标签", () => {
+  expect(parseQuestions("Question: Tell me about yourself\nAnswer: I build products."))
+    .toEqual([{ content: "Tell me about yourself", answer: "I build products.", tags: [] }]);
+});
+
+it("语言切换时保护未保存的问题表单", () => {
+  render(<QuestionLibraryTools onChanged={vi.fn().mockResolvedValue(undefined)} />);
+  fireEvent.click(screen.getByRole("button", { name: "新建问题" }));
+  fireEvent.change(screen.getByLabelText("问题"), { target: { value: "未保存的问题" } });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  expect(window.dispatchEvent(new Event("nextround:language-change", { cancelable: true }))).toBe(false);
+  expect(screen.getByLabelText("问题")).toHaveValue("未保存的问题");
+  confirm.mockRestore();
+});
+
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/lib/api-client", () => ({ apiClient: api }));
 beforeEach(() => vi.clearAllMocks());

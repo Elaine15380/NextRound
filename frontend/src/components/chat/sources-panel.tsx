@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/lib/ui-language";
+
 import { useEffect, useRef } from "react";
 import { FileText, Globe, Link, X } from "lucide-react";
 import { useSourcesPanelStore } from "@/stores/sources-panel-store";
@@ -125,6 +127,7 @@ function WebSourceRow({
 }
 
 export function SourcesPanel() {
+  const tr = useLanguage();
   const { isOpen, sources, highlightedIndex, close } = useSourcesPanelStore();
 
   useEffect(() => {
@@ -152,7 +155,7 @@ export function SourcesPanel() {
         <button
           type="button"
           onClick={close}
-          aria-label="Close sources panel"
+          aria-label={tr("关闭来源面板", "Close sources panel")}
           className="text-foreground/50 hover:text-foreground hover:bg-foreground/8 rounded-md p-1 transition-colors"
         >
           <X className="h-4 w-4" />
