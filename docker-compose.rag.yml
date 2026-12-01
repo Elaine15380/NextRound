@@ -1,0 +1,11 @@
+services:
+  app:
+    volumes:
+      - ./.local-tools/rag/model:/opt/nextround/rag/model:ro
+      - ./.local-tools/rag/python:/opt/nextround/rag/python:ro
+      - ./.local-tools/rag/index:/opt/nextround/rag/index:rw
+    environment:
+      PYTHONPATH: /opt/nextround/rag/python
+      NEXTROUND_EMBEDDING_PATH: /opt/nextround/rag/model
+      NEXTROUND_VECTOR_SEARCH: "true"
+      NEXTROUND_HNSW_DIR: /opt/nextround/rag/index

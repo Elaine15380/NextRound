@@ -14,8 +14,9 @@ from app.agents.interview_preparation import PreparationQuestions, suggest_quest
 from app.agents.interview_sources import SourcedQuestions
 from app.api.deps import CurrentUser, DBSession
 from app.api.routes.v1.interview_review import get_review_model
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume, InterviewMaterial
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 from app.schemas.interview_library import (
     ProjectImageRead, ProjectWithImagesCreate, InterviewRecordRead, InterviewRecordUpdate, QuestionImport, ResumeRead, ResumeUpdate, AnswerVersionCreate, AnswerVersionRead, FactCreate, FactRead, FactUpdate, ProjectCreate, ProjectRead, ProjectUpdate, QuestionCreate, QuestionRead, QuestionUpdate, SuggestQuestionsCreate,
 )
@@ -68,6 +69,207 @@ class ReorderQuestionRequest(BaseModel):
 class ReorderTagsRequest(BaseModel):
     parent: str = Field(max_length=50)
     paths: list[str] = Field(max_length=5000)
+
+
+class MaterialLinks(BaseModel):
+    resume_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+    project_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+
+
+class EvidenceQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    project_id: UUID | None = None
+
+
+class TencentDocsSearch(BaseModel):
+    query: str = Field(min_length=1, max_length=100)
+    offset: int = Field(default=0, ge=0, le=10000)
+
+
+class TencentDocsRead(BaseModel):
+    file_id: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class TencentDocsImport(TencentDocsRead):
+    material_id: UUID | None = None
+    title: str = Field(min_length=1, max_length=200)
+    content_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class FeishuSearch(BaseModel):
+    query: str = Field(min_length=1, max_length=30)
+    page_token: str = Field(default="", max_length=500)
+
+
+class FeishuRead(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
+
+
+class FeishuImport(FeishuRead):
+    material_id: UUID | None = None
+    title: str = Field(min_length=1, max_length=200)
+    content_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+async def store_cloud_material(db, user_id, material_id, title, filename, content, source_type, source_ref):
+    if material_id:
+        item = await InterviewLibraryService(db).require_owned(InterviewMaterial, user_id, material_id)
+    else:
+        item = InterviewMaterial(user_id=user_id, resume_ids=[], project_ids=[])
+        db.add(item)
+    item.title, item.filename = title, filename
+    item.content, item.file_data = content, content.encode("utf-8")
+    item.source_type, item.source_ref = source_type, source_ref
+    return item
+
+
+@router.post("/feishu/search")
+async def search_feishu(data: FeishuSearch, user: CurrentUser):
+    from app.services.feishu_cli import require_owner, search_documents
+    require_owner(user)
+    if not data.query.strip():
+        raise HTTPException(status_code=422, detail="请输入搜索关键词。")
+    return await search_documents(data.query.strip(), data.page_token)
+
+
+@router.post("/feishu/read")
+async def read_feishu(data: FeishuRead, user: CurrentUser):
+    from app.services.feishu_cli import read_document, require_owner
+    require_owner(user)
+    content = await read_document(data.url)
+    return {"content": content, "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+
+
+@router.post("/feishu/import", status_code=status.HTTP_201_CREATED)
+async def import_feishu(data: FeishuImport, user: CurrentUser, db: DBSession):
+    from app.services.feishu_cli import read_document, require_owner
+    require_owner(user)
+    if not data.title.strip():
+        raise HTTPException(status_code=422, detail="文档名称不能为空。")
+    content = await read_document(data.url)
+    if hashlib.sha256(content.encode("utf-8")).hexdigest() != data.content_hash:
+        raise HTTPException(status_code=409, detail="飞书文档内容已变化，请重新预览后导入。")
+    item = await store_cloud_material(db, user.id, data.material_id, data.title.strip(), "飞书文档文字快照.md", content, "feishu", data.url)
+    await db.flush()
+    await db.refresh(item)
+    return material_result(item)
+
+
+@router.post("/tencent-docs/search")
+async def search_tencent_docs(data: TencentDocsSearch, user: CurrentUser):
+    from app.services.tencent_docs import require_owner, search_documents
+    require_owner(user)
+    if not data.query.strip():
+        raise HTTPException(status_code=422, detail="请输入搜索关键词。")
+    return await search_documents(data.query.strip(), data.offset)
+
+
+@router.post("/tencent-docs/read")
+async def read_tencent_doc(data: TencentDocsRead, user: CurrentUser):
+    from app.services.tencent_docs import read_document, require_owner
+    require_owner(user)
+    content = await read_document(data.file_id)
+    return {"content": content, "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+
+
+@router.post("/tencent-docs/import", status_code=status.HTTP_201_CREATED)
+async def import_tencent_doc(data: TencentDocsImport, user: CurrentUser, db: DBSession):
+    from app.services.tencent_docs import read_document, require_owner
+    require_owner(user)
+    title = data.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="文档名称不能为空。")
+    content = await read_document(data.file_id)
+    if hashlib.sha256(content.encode("utf-8")).hexdigest() != data.content_hash:
+        raise HTTPException(status_code=409, detail="腾讯文档内容已变化，请重新预览后导入。")
+    # This is a text snapshot, not the original Tencent document or formatting.
+    item = await store_cloud_material(db, user.id, data.material_id, title, "腾讯文档文字快照.md", content, "tencent", data.file_id)
+    await db.flush()
+    await db.refresh(item)
+    return material_result(item)
+
+
+@router.post("/evidence/search")
+async def search_evidence(data: EvidenceQuery, user: CurrentUser, db: DBSession):
+    from app.services.interview_retrieval import retrieve_evidence
+    return await retrieve_evidence(db, user.id, data.query, data.project_id)
+
+
+def material_result(item):
+    return {"id": str(item.id), "title": item.title, "filename": item.filename,
+            "resume_ids": item.resume_ids, "project_ids": item.project_ids, "source_type": item.source_type, "has_source": bool(item.source_ref),
+            "created_at": item.created_at}
+
+
+@router.get("/materials")
+async def list_materials(user: CurrentUser, db: DBSession):
+    result = await db.execute(select(InterviewMaterial).options(defer(InterviewMaterial.file_data), defer(InterviewMaterial.content)).where(InterviewMaterial.user_id == user.id).order_by(InterviewMaterial.created_at.desc()))
+    return [material_result(item) for item in result.scalars().all()]
+
+
+@router.post("/materials", status_code=status.HTTP_201_CREATED)
+async def create_material(user: CurrentUser, db: DBSession, file: UploadFile = File(...)):
+    filename = PurePath((file.filename or "").replace("\\", "/")).name
+    if not filename or len(filename) > 255:
+        raise HTTPException(status_code=422, detail="文件名无效")
+    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    content = await run_in_threadpool(extract_interview_document, data, filename, 30000)
+    item = InterviewMaterial(user_id=user.id, title=PurePath(filename).stem[:255], filename=filename, content=content, file_data=data, resume_ids=[], project_ids=[])
+    db.add(item)
+    await db.flush()
+    await db.refresh(item)
+    return material_result(item)
+
+
+@router.put("/materials/{material_id}/file")
+async def replace_material_file(material_id: UUID, user: CurrentUser, db: DBSession, file: UploadFile = File(...)):
+    item = await InterviewLibraryService(db).require_owned(InterviewMaterial, user.id, material_id)
+    filename = PurePath((file.filename or "").replace("\\", "/")).name
+    if not filename or len(filename) > 255:
+        raise HTTPException(status_code=422, detail="文件名无效")
+    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    content = await run_in_threadpool(extract_interview_document, data, filename, 30000)
+    item.filename, item.title = filename, PurePath(filename).stem[:255]
+    item.content, item.file_data = content, data
+    item.source_type, item.source_ref = None, None
+    await db.flush()
+    return material_result(item)
+
+
+@router.post("/materials/{material_id}/refresh")
+async def refresh_cloud_material(material_id: UUID, user: CurrentUser, db: DBSession):
+    item = await InterviewLibraryService(db).require_owned(InterviewMaterial, user.id, material_id)
+    if item.source_type == "feishu" and item.source_ref:
+        from app.services.feishu_cli import read_document, require_owner
+    elif item.source_type == "tencent" and item.source_ref:
+        from app.services.tencent_docs import read_document, require_owner
+    else:
+        raise HTTPException(status_code=422, detail="未记录文档来源，请重新选择原文。")
+    require_owner(user)
+    content = await read_document(item.source_ref)
+    item.content, item.file_data = content, content.encode("utf-8")
+    await db.flush()
+    return material_result(item)
+
+
+@router.put("/materials/{material_id}")
+async def update_material_links(material_id: UUID, data: MaterialLinks, user: CurrentUser, db: DBSession):
+    service = InterviewLibraryService(db)
+    item = await service.require_owned(InterviewMaterial, user.id, material_id)
+    for value in set(data.resume_ids):
+        await service.require_owned(InterviewResume, user.id, value)
+    for value in set(data.project_ids):
+        await service.require_owned(InterviewProject, user.id, value)
+    item.resume_ids = list(dict.fromkeys(str(value) for value in data.resume_ids))
+    item.project_ids = list(dict.fromkeys(str(value) for value in data.project_ids))
+    await db.flush()
+    return material_result(item)
+
+
+@router.get("/materials/{material_id}/file")
+async def get_material_file(material_id: UUID, user: CurrentUser, db: DBSession):
+    item = await InterviewLibraryService(db).require_owned(InterviewMaterial, user.id, material_id)
+    return {"filename": item.filename, "base64": base64.b64encode(item.file_data).decode("ascii"), "content": item.content}
 
 
 @router.post("/tags/rename")
@@ -272,7 +474,9 @@ async def prepare_questions(project_id: UUID, data: SuggestQuestionsCreate, user
     facts = [await service.require_owned(InterviewFact, user.id, fact_id) for fact_id in data.fact_ids]
     resume = await service.require_owned(InterviewResume, user.id, data.resume_id) if data.resume_id else await service.get_project_resume(user.id, project_id)
     try:
-        return await suggest_questions(model, jd, [fact.content for fact in facts], resume.content if resume else None)
+        from app.services.interview_retrieval import retrieve_evidence
+        evidence = await retrieve_evidence(db, user.id, jd[:1000], project_id)
+        return await suggest_questions(model, jd, [fact.content for fact in facts], resume.content if resume else None, evidence)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="问题生成暂时不可用，请稍后重试。") from exc
 
@@ -284,7 +488,9 @@ async def revise_project_answer(project_id: UUID, data: ProjectAnswerRevisionCre
     jd = await InterviewLibraryService(db).get_effective_jd(user.id, project_id)
     revision = InterviewAnswerRevisionCreate(job_description=jd, **data.model_dump())
     try:
-        return await run_interview_revision(revision, model)
+        from app.services.interview_retrieval import retrieve_evidence
+        evidence = await retrieve_evidence(db, user.id, data.interview_question, project_id)
+        return await run_interview_revision(revision, model, evidence)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="回答改写暂时不可用，请稍后重试。") from exc
 

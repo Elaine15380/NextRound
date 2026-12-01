@@ -11,7 +11,9 @@ export default function ChatPage() {
   const tr = useLanguage();
   const [reviewSession, setReviewSession] = useState<string | null | undefined>(undefined);
   const [optimizationPrompt, setOptimizationPrompt] = useState<string | null>(null);
+  const [optimizationProjectId, setOptimizationProjectId] = useState<string | null>(null);
   const [optimizationError, setOptimizationError] = useState("");
+  const [evidence, setEvidence] = useState<{ type: string; id: string; title: string; text: string }[]>([]);
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
@@ -30,7 +32,8 @@ export default function ChatPage() {
             const context = await apiClient.get<{ job_description: string }>(`/interview/projects/${data.projectId}/jd-context`);
             data.jobDescription = context.job_description;
           }
-          if (active) setOptimizationPrompt(buildAnswerOptimizationPrompt(data));
+          data.evidence = await apiClient.post<{ type: string; id: string; title: string; text: string }[]>("/interview/evidence/search", { query: data.question, project_id: data.projectId || null });
+          if (active) { setEvidence(data.evidence); setOptimizationProjectId(data.projectId || null); setOptimizationPrompt(buildAnswerOptimizationPrompt(data)); }
         } catch (error) { if (active) setOptimizationError(error instanceof Error ? error.message : "无法读取复盘上下文，请返回问题库重试。"); }
       }
       if (active) setReviewSession(id);
@@ -43,7 +46,8 @@ export default function ChatPage() {
       <ConversationSidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {optimizationError && <p role="alert" className="p-4 text-sm text-destructive">{optimizationError}</p>}
-        <ChatContainer reviewSessionId={reviewSession} optimizationPrompt={optimizationPrompt} />
+        {evidence.length > 0 && <details className="mx-4 mt-2 rounded-lg border border-border bg-card p-3 text-sm"><summary className="cursor-pointer">{tr("本次发送给 AI 的参考资料", "Sources sent to AI")} ({evidence.length})</summary><div className="mt-2 max-h-48 space-y-3 overflow-y-auto">{evidence.map((item, index) => <div key={`${item.type}-${item.id}-${index}`}><p className="font-medium">{item.title}</p><p className="whitespace-pre-wrap text-muted-foreground">{item.text}</p></div>)}</div></details>}
+        <ChatContainer reviewSessionId={reviewSession} optimizationPrompt={optimizationPrompt} optimizationProjectId={optimizationProjectId} />
       </div>
     </div>
   );

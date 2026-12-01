@@ -5,7 +5,7 @@ import { ANSWER_DRAFT_KEY } from "@/lib/answer-optimization-chat";
 
 const mockApi = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/api-client", () => ({ apiClient: mockApi }));
-vi.mock("@/components/dashboard/answer-editor", () => ({ default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => <textarea aria-label="回答逐字稿" value={value} onChange={(event) => onChange(event.target.value)} /> }));
+vi.mock("@/components/dashboard/answer-editor", () => ({ default: ({ value, onChange, label }: { value: string; onChange: (value: string) => void; label?: string }) => <textarea aria-label={label || "回答逐字稿"} value={value} onChange={(event) => onChange(event.target.value)} /> }));
 
 describe("面试工作台", () => {
   beforeEach(() => {
@@ -42,6 +42,27 @@ describe("面试工作台", () => {
     resolveQuestions([]);
     expect(await screen.findByLabelText("问题大纲")).toBeInTheDocument();
     expect(mockApi.get.mock.calls.filter(([path]) => path.startsWith("/interview/questions?"))).toHaveLength(1);
+  });
+
+  it("页面滚动时大纲随可用空间变高，仍可独立滚动", async () => {
+    let outlineTop = 300;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.getAttribute("aria-label") === "问题大纲" ? outlineTop : this.classList.contains("md:sticky") ? outlineTop - 20 : 0;
+      return { top, bottom: 750, left: 0, right: 500, width: 500, height: 750 - top, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      render(<main><InterviewPage /></main>);
+      fireEvent.click(screen.getByRole("button", { name: "问题库" }));
+      const outline = await screen.findByLabelText("问题大纲");
+      await waitFor(() => expect(outline).toHaveStyle({ maxHeight: "414px", overflowY: "auto" }));
+      outlineTop = 140;
+      const main = outline.closest("main")!;
+      main.scrollTop = 30;
+      fireEvent.scroll(main);
+      await waitFor(() => expect(outline).toHaveStyle({ maxHeight: "574px" }));
+      expect(outline.parentElement).toHaveClass("md:top-4");
+      expect(outline.parentElement).toHaveStyle({ transform: "translateY(-24px)" });
+    } finally { rect.mockRestore(); }
   });
 
   it("问题库无需等待岗位列表，也不加载岗位记录", async () => {

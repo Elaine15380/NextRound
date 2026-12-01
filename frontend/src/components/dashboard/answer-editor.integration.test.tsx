@@ -17,3 +17,11 @@ it("真实编辑器加载列表和表格时不覆盖原文", async () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it("外部选择的新问题能更新编辑器，用户输入不会被覆盖", async () => {
+  const onChange = vi.fn();
+  const { rerender } = render(<AnswerEditor label="问题" value="原问题" onChange={onChange} />);
+  expect(await screen.findByText("原问题")).toBeInTheDocument();
+  rerender(<AnswerEditor label="问题" value="**新问题**" onChange={onChange} />);
+  await waitFor(() => expect(screen.getByText("新问题").closest("strong")).not.toBeNull());
+});
+

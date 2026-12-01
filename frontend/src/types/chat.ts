@@ -118,6 +118,7 @@ export interface ChartSpec {
 }
 
 export type WSEventType =
+  | "reference_sources"
   | "user_prompt"
   | "user_prompt_processed"
   | "model_request_start"

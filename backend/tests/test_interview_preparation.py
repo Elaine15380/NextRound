@@ -14,7 +14,7 @@ def test_suggest_questions_uses_input_without_network():
 
         async def ainvoke(self, messages):
             assert json.loads(messages[1].content) == {
-                "job_description": "产品经理", "confirmed_facts": ["做过访谈"]
+                "job_description": "产品经理", "confirmed_facts": ["做过访谈"], "selected_resume": None, "reference_materials": []
             }
             return PreparationQuestions(questions=["请介绍你的访谈经历。"])
 

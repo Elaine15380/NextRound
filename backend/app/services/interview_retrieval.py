@@ -1,0 +1,72 @@
+"""Bounded, local keyword retrieval for interview evidence (no model calls)."""
+from uuid import UUID
+import os
+
+from sqlalchemy import select
+from sqlalchemy.orm import defer
+
+from app.db.models.interview import InterviewAnswerVersion, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewSession
+from app.services.interview_library import InterviewLibraryService
+from app.services.evidence_ranking import rank_evidence
+
+
+async def collect_evidence(db, user_id: UUID, project_id: UUID | None):
+    service = InterviewLibraryService(db)
+    project = await service.get_project(user_id, project_id) if project_id else None
+    resume = await service.get_project_resume(user_id, project_id) if project else None
+    candidates = []
+
+    def add(kind, identifier, title, text):
+        if isinstance(text, str) and text.strip():
+            candidates.append({"type": kind, "id": str(identifier), "title": title, "text": text})
+
+    if project:
+        add("job_description", project.id, "岗位描述", await service.get_effective_jd(user_id, project.id))
+        for round_ in (project.interview_record or {}).get("rounds", []):
+            add("round_summary", project.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
+            add("round_questions", project.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
+    if resume:
+        add("resume", resume.id, resume.title, resume.content)
+    elif not project:
+        resumes = (await db.execute(select(InterviewResume).where(InterviewResume.user_id == user_id))).scalars().all()
+        for entry in resumes:
+            add("resume", entry.id, entry.title, entry.content)
+        projects = (await db.execute(select(InterviewProject).where(InterviewProject.user_id == user_id))).scalars().all()
+        for entry in projects:
+            add("job_description", entry.id, f"岗位描述：{entry.company} · {entry.position}", entry.job_description)
+            for round_ in (entry.interview_record or {}).get("rounds", []):
+                add("round_summary", entry.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
+                add("round_questions", entry.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
+        images = (await db.execute(select(InterviewProjectImage.project_id, InterviewProjectImage.extracted_text).where(InterviewProjectImage.user_id == user_id, InterviewProjectImage.extracted_text.is_not(None)))).all()
+        for image_project_id, extracted_text in images:
+            add("job_description", image_project_id, "岗位描述（图片识别）", extracted_text)
+    materials = (await db.execute(select(InterviewMaterial).options(defer(InterviewMaterial.file_data)).where(InterviewMaterial.user_id == user_id))).scalars().all()
+    for item in materials:
+        if project is None or not item.project_ids and not item.resume_ids or (project and str(project.id) in item.project_ids) or (resume and str(resume.id) in item.resume_ids):
+            add("material", item.id, item.title, item.content)
+    questions = (await db.execute(select(InterviewQuestion).where(InterviewQuestion.user_id == user_id))).scalars().all()
+    titles = {item.id: item.content for item in questions}
+    for item in questions:
+        add("question", item.id, "问题库问题", item.content)
+    answers = (await db.execute(select(InterviewAnswerVersion).where(InterviewAnswerVersion.user_id == user_id))).scalars().all()
+    for item in answers:
+        # Do not mix role-specific versions belonging to a different project.
+        if project is None or item.project_id is None or item.project_id == project_id:
+            add("answer", item.id, f"问题库回答：{titles.get(item.question_id, '')}", item.content)
+    session_query = select(InterviewSession).where(InterviewSession.user_id == user_id)
+    if project:
+        session_query = session_query.where(InterviewSession.project_id == project_id)
+    sessions = (await db.execute(session_query)).scalars().all()
+    for session in sessions:
+        add("transcript", session.id, f"面试记录：{session.title}（可能有识别误差）", session.raw_transcript)
+        for pair in session.confirmed_pairs or []:
+            add("confirmed_pair", session.id, f"已确认问答：{session.title}", f"问题：{pair.get('question', '')}\n回答：{pair.get('answer', '')}\n待确认：{pair.get('uncertainty', '')}")
+    return candidates
+
+
+async def retrieve_evidence(db, user_id: UUID, query: str, project_id: UUID | None):
+    candidates = await collect_evidence(db, user_id, project_id)
+    if os.environ.get("NEXTROUND_VECTOR_SEARCH", "").lower() == "true":
+        from app.services.vector_retrieval import rank_vectors
+        return await rank_vectors(db, user_id, query, candidates, reconcile=project_id is None)
+    return rank_evidence(query, candidates)

@@ -50,7 +50,9 @@ class InterviewSessionService:
 
     async def extract(self, user_id: UUID, session_id: UUID, model: Any):
         item = await self.get(user_id, session_id)
-        draft = await extract_transcript(model, item.raw_transcript)
+        from app.services.interview_retrieval import retrieve_evidence
+        evidence = await retrieve_evidence(self.db, user_id, item.raw_transcript[:1000], item.project_id)
+        draft = await extract_transcript(model, item.raw_transcript, evidence)
         # A new draft never overwrites confirmed answers or their review.
         return await update_if_current(self.db, item, draft_pairs=[p.model_dump() for p in draft.pairs], draft_pending=True)
 
@@ -69,7 +71,10 @@ class InterviewSessionService:
         if not item.confirmed_pairs:
             raise BadRequestError(message="请先确认面试问答")
         jd = await self.library.get_effective_jd(user_id, item.project_id)
-        result = await review_session(model, jd, item.confirmed_pairs)
+        from app.services.interview_retrieval import retrieve_evidence
+        query = " ".join(str(pair.get("question", "")) for pair in item.confirmed_pairs)[:1000] or jd[:1000]
+        evidence = await retrieve_evidence(self.db, user_id, query, item.project_id)
+        result = await review_session(model, jd, item.confirmed_pairs, evidence)
         previous = {"session_id": item.id, "revision": item.revision, "confirmed_pairs": item.confirmed_pairs, "review_result": item.review_result}
         updated = await update_if_current(self.db, item, review_result=result.model_dump())
         if previous["review_result"] is not None:

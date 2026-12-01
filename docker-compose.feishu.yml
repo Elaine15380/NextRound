@@ -1,0 +1,7 @@
+# Optional personal Feishu CLI integration for the local development stack.
+services:
+  app:
+    volumes:
+      - ./.local-tools/lark-cli/lark-cli:/opt/nextround/lark-cli:ro
+    environment:
+      LARKSUITE_CLI_DATA_DIR: /app/media/feishu-cli

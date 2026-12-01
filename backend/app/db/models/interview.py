@@ -92,6 +92,21 @@ class InterviewResumeProject(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_projects.id", ondelete="CASCADE"), primary_key=True, unique=True)
 
 
+class InterviewMaterial(Base, TimestampMixin):
+    """A user's project evidence, preserving the original and extracted text."""
+    __tablename__ = "interview_materials"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    filename: Mapped[str] = mapped_column(String(255))
+    content: Mapped[str] = mapped_column(Text)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary)
+    source_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resume_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    project_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
 class InterviewSession(Base, TimestampMixin):
     """Raw transcript and user-confirmed interpretation of an interview."""
 

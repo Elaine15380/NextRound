@@ -19,7 +19,7 @@ from app.agents.interview_preparation import PreparationQuestions
 from app.agents.interview_sources import SourceEvidence, SourcedQuestion, SourcedQuestions
 from app.core.exceptions import NotFoundError, BadRequestError
 from app.repositories.interview_session import InterviewChangedError
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewResume, InterviewResumeProject, InterviewProjectImage
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewResume, InterviewResumeProject, InterviewProjectImage, InterviewMaterial
 
 
 class SessionAdapter:
@@ -112,7 +112,7 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
         engine = create_engine("sqlite:///:memory:")
         metadata = MetaData()
         Table("users", metadata, Column("id", Uuid, primary_key=True))
-        for model in (InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewAnswerVersion, InterviewFact, InterviewSearchRun, InterviewQuestionSource, InterviewResume, InterviewResumeProject, InterviewProjectImage):
+        for model in (InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewAnswerVersion, InterviewFact, InterviewSearchRun, InterviewQuestionSource, InterviewResume, InterviewResumeProject, InterviewProjectImage, InterviewMaterial):
             model.__table__.to_metadata(metadata)
         metadata.create_all(engine)
         owner, other = uuid4(), uuid4()

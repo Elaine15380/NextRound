@@ -24,6 +24,7 @@ export interface QueuedMessage {
   fileIds?: string[];
   files?: ChatMessageFile[];
   reviewSessionId?: string;
+  projectId?: string;
 }
 
 interface UseChatOptions {
@@ -47,6 +48,7 @@ export function useChat(options: UseChatOptions = {}) {
   } = useChatStore();
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [referenceSources, setReferenceSources] = useState<{ type: string; id: string; title: string; text: string }[]>([]);
   // Held in a ref instead of state because the WS handler reads it
   // synchronously: events arriving in the same tick (e.g. model_request_start
   // + text_delta in one server flush) need to see the just-created message id
@@ -102,6 +104,10 @@ export function useChat(options: UseChatOptions = {}) {
       };
 
       switch (wsEvent.type) {
+        case "reference_sources": {
+          setReferenceSources((wsEvent.data as { sources: typeof referenceSources }).sources || []);
+          break;
+        }
         case "conversation_created": {
           // Handle new conversation created by backend
           const { conversation_id } = wsEvent.data as { conversation_id: string };
@@ -387,7 +393,7 @@ export function useChat(options: UseChatOptions = {}) {
   }, [accessToken, connect, disconnect]);
 
   const doSend = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string) => {
       const userMessageId = nanoid();
       addMessage({
         id: userMessageId,
@@ -399,12 +405,14 @@ export function useChat(options: UseChatOptions = {}) {
         files,
       });
       setIsProcessing(true);
+      setReferenceSources([]);
       const payload: Record<string, unknown> = {
         message: content,
         conversation_id: conversationId || null,
       };
       if (fileIds?.length) payload.file_ids = fileIds;
       if (reviewSessionId) payload.review_session_id = reviewSessionId;
+      if (projectId) payload.project_id = projectId;
       if (modelRef.current) payload.model = modelRef.current;
       if (temperatureRef.current !== null) payload.temperature = temperatureRef.current;
       if (thinkingEffortRef.current !== null) payload.thinking_effort = thinkingEffortRef.current;
@@ -414,17 +422,17 @@ export function useChat(options: UseChatOptions = {}) {
   );
 
   const sendChatMessage = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string) => {
       // Queue when the agent is busy OR the socket is offline. The queue is
       // surfaced above the input as pending entries the user can cancel; the
       // drainer effect below pops the head as soon as the agent is idle.
       if (isProcessing || !isConnected) {
         const id = nanoid();
-        messageQueueRef.current.push({ id, content, fileIds, files, reviewSessionId });
+        messageQueueRef.current.push({ id, content, fileIds, files, reviewSessionId, projectId });
         setQueuedMessages([...messageQueueRef.current]);
         return;
       }
-      doSend(content, fileIds, files, reviewSessionId);
+      doSend(content, fileIds, files, reviewSessionId, projectId);
     },
     [isProcessing, isConnected, doSend],
   );
@@ -511,7 +519,7 @@ export function useChat(options: UseChatOptions = {}) {
       if (next) {
         // Small debounce so the UI shows the queue clearing visibly before
         // the next user bubble lands; also avoids racing the WS state flip.
-        setTimeout(() => doSend(next.content, next.fileIds, next.files, next.reviewSessionId), 100);
+        setTimeout(() => doSend(next.content, next.fileIds, next.files, next.reviewSessionId, next.projectId), 100);
       }
     }
   }, [isProcessing, isConnected, doSend]);
@@ -520,6 +528,7 @@ export function useChat(options: UseChatOptions = {}) {
     messages,
     isConnected,
     isProcessing,
+    referenceSources,
     connect,
     disconnect,
     sendMessage: sendChatMessage,

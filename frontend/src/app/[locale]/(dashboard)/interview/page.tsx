@@ -4,6 +4,8 @@ import { useLanguage } from "@/lib/ui-language";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowLeft,
   BookOpen,
@@ -33,6 +35,7 @@ const JobDescriptionField = dynamic(() => import("@/components/dashboard/job-des
 const JobDescription = dynamic(() => import("@/components/dashboard/job-description").then((module) => module.JobDescription));
 const InterviewRecord = dynamic(() => import("@/components/dashboard/interview-record").then((module) => module.InterviewRecord));
 const ResumeLibrary = dynamic(() => import("@/components/dashboard/resume-library").then((module) => module.ResumeLibrary));
+const ProjectMaterials = dynamic(() => import("@/components/dashboard/project-materials").then((module) => module.ProjectMaterials));
 
 type Project = { id: string; company: string; position: string; job_description: string; jd_ocr_pending?: boolean };
 type Resume = { id: string; title: string; project_id: string | null; project_ids: string[] };
@@ -148,6 +151,40 @@ export default function InterviewPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [questionsReady, setQuestionsReady] = useState(false);
+  useEffect(() => {
+    if (view !== "questions") return;
+    const outline = outlineRef.current;
+    const main = outline?.closest("main");
+    const card = outline?.parentElement;
+    if (!outline || !main || !card) return;
+    let frame = 0;
+    let shift = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (window.innerWidth < 768) {
+          card.style.transform = "";
+          shift = 0;
+          outline.style.maxHeight = "max(12rem, calc(100dvh - 17rem))";
+          return;
+        }
+        const bounds = main.getBoundingClientRect();
+        const naturalTop = card.getBoundingClientRect().top + shift;
+        shift = Math.max(0, Math.min(24, main.scrollTop, naturalTop - bounds.top - 16));
+        card.style.transform = shift ? `translateY(-${shift}px)` : "";
+        const bottom = Math.min(bounds.bottom, window.innerHeight);
+        const height = Math.max(96, Math.floor(bottom - outline.getBoundingClientRect().top - 36));
+        outline.style.maxHeight = `${height}px`;
+      });
+    };
+    main.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(main);
+    if (outline.parentElement?.parentElement) observer?.observe(outline.parentElement.parentElement);
+    update();
+    return () => { main.removeEventListener("scroll", update); window.removeEventListener("resize", update); observer?.disconnect(); cancelAnimationFrame(frame); card.style.transform = ""; };
+  }, [view, loading, questionsReady]);
   const project = projects.find((p) => p.id === projectId);
   const question = questions.find((q) => q.id === questionId);
   const { tagsByParent, allTags } = useMemo(() => {
@@ -356,6 +393,7 @@ export default function InterviewPage() {
     }
   }
   function navigate(next: View, selectedProject = projectId) {
+    if (view === "facts" && next !== "facts" && !window.dispatchEvent(new Event("nextround:material-leave", { cancelable: true }))) return false;
     if (view === "questions" && next !== "questions" && editingQuestion && (answerDirty || (editingTitle && questionTitle !== question?.content)) && !window.confirm(tr("当前问题或回答有未保存的修改，确定离开吗？", "You have unsaved changes. Leave anyway?"))) return false;
     if (view === "projects" && (recordDirty || jdDirty) && (next !== "projects" || selectedProject !== projectId)) {
       if (!window.confirm(tr("面试记录或岗位描述有未保存的修改，确定离开吗？", "The interview record or job description has unsaved changes. Leave anyway?"))) return false;
@@ -493,7 +531,7 @@ export default function InterviewPage() {
     const target = dropTarget?.kind === "question" && dropTarget.key === rowKey ? dropTarget.position : null;
     return <div key={q.id} className={`group/outline-row flex min-w-0 items-center rounded-md border-y-2 transition-colors duration-150 ${draggedQuestion === q.id ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { if (draggedQuestion && draggedQuestion !== q.id) { event.preventDefault(); const sourceIndex = questions.findIndex((item) => item.id === draggedQuestion); const position = sourceIndex < index ? "after" : "before"; setDropTarget((current) => current?.kind === "question" && current.key === rowKey && current.position === position ? current : { kind: "question", key: rowKey, position }); } }} onDrop={(event) => { event.preventDefault(); const source = draggedQuestion; setDraggedQuestion(""); setDropTarget(null); const sourceIndex = questions.findIndex((item) => item.id === source); if (sourceIndex >= 0) void moveQuestion(source, q.id, sourceIndex < index ? "after" : "before"); }}>
       <button type="button" draggable={!busy} disabled={busy} aria-label={`${tr("调整问题顺序：", "Reorder question: ")}${q.content}`} title={tr("拖动调整顺序", "Drag to reorder")} className="cursor-grab touch-none p-1 text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover/outline-row:opacity-100 focus-visible:opacity-100 active:cursor-grabbing" onDragStart={(event) => { setDraggedQuestion(q.id); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", q.id); }} onDragEnd={() => { setDraggedQuestion(""); setDropTarget(null); }} onKeyDown={(event) => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const up = event.key === "ArrowUp"; const target = group[groupIndex + (up ? -1 : 1)]; if (target) void moveQuestion(q.id, target.id, up ? "before" : "after"); }}><GripVertical size={15} /></button>
-      <button type="button" onClick={() => readOutlineQuestion(q.id, tag)} title={q.content} aria-pressed={editingQuestion ? questionId === q.id : readingQuestionId === q.id} className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground ${(editingQuestion ? questionId === q.id : readingQuestionId === q.id) ? "bg-foreground/5 font-medium text-foreground" : "hover:bg-accent"}`}>{q.content}</button>
+      <button type="button" onClick={() => readOutlineQuestion(q.id, tag)} title={q.content} aria-pressed={editingQuestion ? questionId === q.id : readingQuestionId === q.id} className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground ${(editingQuestion ? questionId === q.id : readingQuestionId === q.id) ? "bg-foreground/5 font-medium text-foreground" : "hover:bg-accent"}`}><ReactMarkdown allowedElements={["p", "strong", "em", "del", "code"]} unwrapDisallowed components={{ p: "span" }}>{q.content.replace(/\n/g, " ")}</ReactMarkdown></button>
     </div>;
   }
   async function addQuestion(content: string, source = "用户添加") {
@@ -639,7 +677,7 @@ export default function InterviewPage() {
                             navigate("questions");
                           }}
                         >
-                          {q.content}
+                          <ReactMarkdown allowedElements={["p", "strong", "em", "del", "code"]} unwrapDisallowed components={{ p: "span" }}>{q.content.replace(/\n/g, " ")}</ReactMarkdown>
                           <span className="ml-2 text-xs text-muted-foreground">{q.category}</span>
                         </button>
                       ))
@@ -665,6 +703,7 @@ export default function InterviewPage() {
             {view === "facts" && (
               <>
                 <ResumeLibrary projects={projects} />
+                <ProjectMaterials projects={projects} />
               </>
             )}
             {view === "projects" && (
@@ -840,7 +879,7 @@ export default function InterviewPage() {
                                         navigate("questions");
                                       }}
                                     >
-                                      <span>{related.content}</span>
+                                      <span><ReactMarkdown allowedElements={["p", "strong", "em", "del", "code"]} unwrapDisallowed components={{ p: "span" }}>{related.content.replace(/\n/g, " ")}</ReactMarkdown></span>
                                       <span className="text-muted-foreground shrink-0 text-xs">
                                         {projectAnswers.filter((a) => a.question_id === id).length}{" "}
                                         个版本 →
@@ -901,16 +940,10 @@ export default function InterviewPage() {
                           ))}
                           <div className="space-y-3 rounded-lg border border-border p-4">
                           <h4 className="font-semibold">{suggestions.length ? "3" : "2"}. 编辑并加入问题库</h4>
-                          <label className="block text-sm">
-                            {tr("手动添加或编辑问题", "Add or edit a question manually")}
-                            <textarea
-                              className={`${input} mt-1`}
-                              rows={2}
-                              value={newQuestion}
-                              onChange={(e) => setNewQuestion(e.target.value)}
-                              maxLength={5000}
-                            />
-                          </label>
+                          <div className="space-y-1 text-sm">
+                            <span>{tr("手动添加或编辑问题", "Add or edit a question manually")}</span>
+                            <AnswerEditor label={tr("手动添加或编辑问题", "Add or edit a question manually")} value={newQuestion} onChange={setNewQuestion} />
+                          </div>
                           <div className="relative text-sm" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPrepareTagMenuOpen(false); }}>
                             <label htmlFor="prepare-question-tags">{tr("标签（可选，多个标签用逗号分隔）", "Tags (optional, separated by commas)")}</label>
                             <div className="mt-1 flex items-center rounded-md border border-input bg-background"><input id="prepare-question-tags" role="combobox" aria-expanded={prepareTagMenuOpen} aria-controls="prepare-tag-suggestions" aria-autocomplete="list" aria-activedescendant={prepareTagMenuOpen && prepareTagIndex >= 0 ? `prepare-tag-option-${prepareTagIndex}` : undefined} className="min-w-0 flex-1 bg-transparent px-3 py-2 outline-none" value={newQuestionTags} onFocus={() => setPrepareTagMenuOpen(true)} onChange={(e) => { setNewQuestionTags(e.target.value); setPrepareTagMenuOpen(true); setPrepareTagIndex(-1); }} onKeyDown={(e) => { if (e.key === "ArrowDown" && prepareTagSuggestions.length) { e.preventDefault(); setPrepareTagMenuOpen(true); setPrepareTagIndex((index) => Math.min(index + 1, prepareTagSuggestions.length - 1)); } else if (e.key === "ArrowUp" && prepareTagSuggestions.length) { e.preventDefault(); setPrepareTagIndex((index) => Math.max(index - 1, 0)); } else if (e.key === "Escape") { setPrepareTagMenuOpen(false); setPrepareTagIndex(-1); } else if (e.key === "Enter") { e.preventDefault(); const tag = prepareTagMenuOpen && prepareTagIndex >= 0 ? prepareTagSuggestions[prepareTagIndex] : prepareTagQuery; if (tag) selectPrepareTag(tag); } }} placeholder={tr("输入或选择标签，多个标签用逗号分隔", "Enter or select tags separated by commas")} /><button type="button" aria-label={tr("展开已有问题标签", "Show existing question tags")} className="px-3 text-muted-foreground" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPrepareTagMenuOpen((open) => !open); setPrepareTagIndex(-1); }}>▾</button></div>
@@ -918,7 +951,7 @@ export default function InterviewPage() {
                           </div>
                           <button
                             className={secondary}
-                            disabled={busy || !newQuestion.trim()}
+                            disabled={busy || !newQuestion.trim() || newQuestion.length > 5000}
                             onClick={() => run(() => addQuestion(newQuestion), "问题已保存。")}
                           >
                             {tr("确认并加入问题库", "Confirm and add to question bank")}
@@ -936,9 +969,9 @@ export default function InterviewPage() {
             )}
             {view === "questions" && (
               <>
-                <QuestionLibraryTools onChanged={async () => { await refresh(); await loadLibraryAnswers(); }} search={<input className={`${input} sm:max-w-72 sm:flex-1`} placeholder={tr("搜索问题或标签", "Search questions or tags")} aria-label={tr("搜索问题", "Search questions")} value={filter} onChange={(e) => setFilter(e.target.value)} />} />
+                <QuestionLibraryTools availableTags={allTags} onChanged={async () => { await refresh(); await loadLibraryAnswers(); }} search={<input className={`${input} sm:max-w-72 sm:flex-1`} placeholder={tr("搜索问题或标签", "Search questions or tags")} aria-label={tr("搜索问题", "Search questions")} value={filter} onChange={(e) => setFilter(e.target.value)} />} />
                 <section className="grid md:grid-cols-[280px_1fr]">
-                  <div className="min-h-0 rounded-xl border border-border bg-card p-4 sm:p-5 md:sticky md:top-14 md:self-start">
+                  <div className="min-h-0 rounded-xl border border-border bg-card p-4 sm:p-5 md:sticky md:top-4 md:self-start">
                     <div ref={outlineRef} aria-label={tr("问题大纲", "Question outline")} tabIndex={0} data-lenis-prevent onWheel={(event) => event.stopPropagation()} className="min-h-0" style={{ maxHeight: "max(12rem, calc(100dvh - 17rem))", overflowY: "auto", overscrollBehavior: "contain" }}>
                       <button className={`block w-full rounded-md px-2 py-1 text-left text-sm font-semibold ${!tagFilter && !readingQuestionId ? "bg-foreground/10" : "hover:bg-muted"}`} aria-pressed={!tagFilter && !readingQuestionId} onClick={() => showDocument("")}>{tr("全部", "All")}</button>
                       {allTags.filter((tag) => !collapsedTags.some((parent) => tag.startsWith(`${parent}/`))).map((tag) => {
@@ -993,7 +1026,7 @@ export default function InterviewPage() {
                       <>
                         <div className="mx-auto max-w-4xl space-y-6">
                           <section className="space-y-3">
-                            <div className="flex items-start gap-2"><button type="button" aria-label={tr("返回阅读视图", "Back to reading view")} title={tr("返回阅读视图", "Back to reading view")} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => showDocument()}><ArrowLeft size={18} aria-hidden="true" /></button><div className="min-w-0 flex-1">{editingTitle ? <div className="space-y-2"><textarea aria-label={tr("问题标题", "Question title")} className={input} rows={2} maxLength={5000} value={questionTitle} onChange={(e) => setQuestionTitle(e.target.value)} /><div className="flex gap-2"><button className={primary} disabled={busy || !questionTitle.trim()} onClick={() => void run(async () => { const updated = await apiClient.patch<Question>(`/interview/questions/${question.id}`, { content: questionTitle.trim() }); setQuestions((items) => items.map((item) => item.id === updated.id ? updated : item)); setEditingTitle(false); }, tr("问题已更新。", "Question updated."))}>{tr("保存问题", "Save question")}</button><button className={secondary} disabled={busy} onClick={() => setEditingTitle(false)}>{tr("取消", "Cancel")}</button></div></div> : <div className="flex items-start justify-between gap-3"><h2 className="whitespace-pre-wrap text-xl font-semibold leading-relaxed">{question.content}</h2><button type="button" aria-label={tr("编辑问题", "Edit question")} title={tr("编辑问题", "Edit question")} className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setQuestionTitle(question.content); setEditingTitle(true); }}><Pencil size={17} aria-hidden="true" /></button></div>}</div></div>
+                            <div className="flex items-start gap-2"><button type="button" aria-label={tr("返回阅读视图", "Back to reading view")} title={tr("返回阅读视图", "Back to reading view")} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => showDocument()}><ArrowLeft size={18} aria-hidden="true" /></button><div className="min-w-0 flex-1">{editingTitle ? <div className="space-y-2"><AnswerEditor label={tr("问题标题", "Question title")} value={questionTitle} onChange={setQuestionTitle} /><div className="flex gap-2"><button className={primary} disabled={busy || !questionTitle.trim() || questionTitle.length > 5000} onClick={() => void run(async () => { const updated = await apiClient.patch<Question>(`/interview/questions/${question.id}`, { content: questionTitle.trim() }); setQuestions((items) => items.map((item) => item.id === updated.id ? updated : item)); setEditingTitle(false); }, tr("问题已更新。", "Question updated."))}>{tr("保存问题", "Save question")}</button><button className={secondary} disabled={busy} onClick={() => setEditingTitle(false)}>{tr("取消", "Cancel")}</button></div></div> : <div className="flex items-start justify-between gap-3"><div role="heading" aria-level={2} className="whitespace-pre-wrap text-xl font-semibold leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"><ReactMarkdown remarkPlugins={[remarkGfm]}>{question.content}</ReactMarkdown></div><button type="button" aria-label={tr("编辑问题", "Edit question")} title={tr("编辑问题", "Edit question")} className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setQuestionTitle(question.content); setEditingTitle(true); }}><Pencil size={17} aria-hidden="true" /></button></div>}</div></div>
                             <div className="flex flex-wrap items-center gap-2" aria-label={tr("问题标签", "Question tags")}>
                               {(question.tags || []).map((tag) => <span key={tag} className={questionTagStyle}><span className="break-all">#{tag}</span>{managingTags && <button type="button" className="ml-0.5 text-muted-foreground hover:text-foreground" aria-label={`移除标签 ${tag}`} disabled={busy} onClick={() => void updateQuestionTags(question, (question.tags || []).filter((value) => value !== tag))}>×</button>}</span>)}
                               {managingTags && <div className="relative flex items-center gap-1" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setTagSuggestionsOpen(false); }}>
@@ -1012,7 +1045,7 @@ export default function InterviewPage() {
                             <div className="space-y-2">{!answersLoading && !answersFailed && <AnswerEditor key={`${question.id}:${selectedAnswerId || "new"}`} value={draft} onChange={(value) => { setDraft(value); setAnswerDirty(true); }} />}{draft.length > 20000 && <p role="alert" className="text-xs text-destructive">{tr("回答不能超过 20000 字，请缩短后保存。", "Answers must be no more than 20,000 characters.")}</p>}</div>
                             {answersLoading && <p role="status" className="text-xs text-muted-foreground">{tr("正在读取回答版本…", "Loading answer versions…")}</p>}
                             {answersFailed && <p role="alert" className="text-xs text-destructive">{tr("无法读取回答版本，请重新打开问题后重试。", "Could not load answer versions. Reopen the question to retry.")}</p>}
-                            <div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{answerDirty ? tr("有未保存的修改", "Unsaved changes") : ""}</span><div className="flex flex-wrap gap-2"><TooltipProvider><Tooltip><TooltipTrigger asChild><span tabIndex={0} className="inline-flex"><button type="button" className={secondary} disabled={busy || answersLoading || answersFailed || editingTitle || !draft.trim()} onClick={() => openAnswerOptimization(question)}><Sparkles size={15} />{tr("AI 优化", "AI improvement")}</button></span></TooltipTrigger><TooltipContent>{tr("AI 优化会开启新对话并调用模型，可能产生费用。", "AI improvement starts a new chat and may incur model charges.")}</TooltipContent></Tooltip></TooltipProvider><button className={primary} disabled={busy || answersLoading || answersFailed || !draft.trim() || draft.length > 20000 || !versionTitle.trim() || !answerDirty} onClick={() => run(async () => { const payload = { title: versionTitle, content: draft, project_id: projectId || null }; const saved = selectedAnswerId ? await apiClient.patch<Answer>(`/interview/questions/${question.id}/answers/${selectedAnswerId}`, payload) : await apiClient.post<Answer>(`/interview/questions/${question.id}/answers`, payload); setAnswerDirty(false); try { const local = JSON.parse(sessionStorage.getItem(`${ANSWER_DRAFT_KEY}:${question.id}`) || "null") as AnswerOptimization | null; if (local?.questionId === question.id) sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} setSelectedAnswerId(saved.id); setVersionSettingsOpen(false); setAnswers(await all<Answer>(`/interview/questions/${question.id}/answers`)); await loadLibraryAnswers(); if (projectId) setProjectAnswers(await all<Answer>(`/interview/projects/${projectId}/answers`)); }, tr("回答已保存。", "Answer saved."))}>{tr("保存", "Save")}</button></div></div>
+                            <div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{answerDirty ? tr("有未保存的修改", "Unsaved changes") : ""}</span><div className="flex flex-wrap gap-2"><TooltipProvider><Tooltip><TooltipTrigger asChild><span tabIndex={0} className="inline-flex"><button type="button" className={secondary} disabled={busy || answersLoading || answersFailed || editingTitle || !draft.trim()} onClick={() => openAnswerOptimization(question)}><Sparkles size={15} />{tr("AI 优化", "AI improvement")}</button></span></TooltipTrigger><TooltipContent>{tr("AI 优化会开启新对话，将相关简历、项目资料及面试记录片段发送给模型，可能产生费用。", "AI improvement starts a new chat, sends relevant resume, project and interview excerpts to the model, and may incur charges.")}</TooltipContent></Tooltip></TooltipProvider><button className={primary} disabled={busy || answersLoading || answersFailed || !draft.trim() || draft.length > 20000 || !versionTitle.trim() || !answerDirty} onClick={() => run(async () => { const payload = { title: versionTitle, content: draft, project_id: projectId || null }; const saved = selectedAnswerId ? await apiClient.patch<Answer>(`/interview/questions/${question.id}/answers/${selectedAnswerId}`, payload) : await apiClient.post<Answer>(`/interview/questions/${question.id}/answers`, payload); setAnswerDirty(false); try { const local = JSON.parse(sessionStorage.getItem(`${ANSWER_DRAFT_KEY}:${question.id}`) || "null") as AnswerOptimization | null; if (local?.questionId === question.id) sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} setSelectedAnswerId(saved.id); setVersionSettingsOpen(false); setAnswers(await all<Answer>(`/interview/questions/${question.id}/answers`)); await loadLibraryAnswers(); if (projectId) setProjectAnswers(await all<Answer>(`/interview/projects/${projectId}/answers`)); }, tr("回答已保存。", "Answer saved."))}>{tr("保存", "Save")}</button></div></div>
                           </section>
                         </div>
                       </>

@@ -52,7 +52,7 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
       const saved = data as Resume;
       setResumes((items) => [saved, ...items]); setSelected(saved); setSelectedProjects(saved.project_ids || []);
       setNotice(tr("简历已保存，可在下方选择关联的面试项目。", "Resume saved. Select interviews to link below."));
-    } catch (e) { setError(e instanceof Error ? e.message : tr("上传失败，请稍后重试。", "Upload failed. Please try again.")); }
+    } catch (e) { setError(e instanceof TypeError ? tr("无法连接服务，请检查网络或稍后重试。", "Could not connect. Check your network and try again.") : e instanceof Error ? e.message : tr("上传失败，请稍后重试。", "Upload failed. Please try again.")); }
     finally { setBusy(false); }
   }
   async function associate(item: Resume, projectIds: string[]) {
@@ -66,7 +66,7 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
   }
   return <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-semibold">{tr("我的简历", "My resumes")}</h2><p className="mt-1 text-sm text-muted-foreground">{tr("保存不同版本，按需关联面试项目。支持 PDF、DOCX、TXT 和常见图片，最大 10 MB。", "Save different versions and link them to interviews. Supports PDF, DOCX, TXT and common image formats up to 10 MB.")}</p></div>
+      <h2 className="font-semibold">{tr("我的简历", "My resumes")}</h2>
       <label className={`${primary} cursor-pointer`}><Upload size={16} />{busy ? tr("正在处理…", "Processing…") : tr("上传简历", "Upload resume")}<input type="file" className="sr-only" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,.gif" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label>
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}

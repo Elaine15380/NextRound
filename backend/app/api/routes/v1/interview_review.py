@@ -8,7 +8,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from app.agents.interview_review import run_interview_review
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, DBSession
 
 from app.schemas.interview_review import (
     InterviewReviewCreate,
@@ -63,11 +63,14 @@ async def validate_review_input(
 async def analyze_interview_answer(
     review: InterviewReviewCreate,
     current_user: CurrentUser,
+    db: DBSession,
     model: Annotated[Any, Depends(get_review_model)],
 ) -> InterviewReviewResponse:
     """结合岗位和个人经历分析一条面试回答。"""
     try:
-        return await run_interview_review(review, model)
+        from app.services.interview_retrieval import retrieve_evidence
+        evidence = await retrieve_evidence(db, current_user.id, review.interview_question, None)
+        return await run_interview_review(review, model, evidence)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -85,11 +88,14 @@ from app.schemas.interview_review import (
 async def revise_interview_answer(
     revision: InterviewAnswerRevisionCreate,
     current_user: CurrentUser,
+    db: DBSession,
     model: Annotated[Any, Depends(get_review_model)],
 ) -> InterviewAnswerRevisionResponse:
     """根据用户补充的事实与想法，生成回答修改稿。"""
     try:
-        return await run_interview_revision(revision, model)
+        from app.services.interview_retrieval import retrieve_evidence
+        evidence = await retrieve_evidence(db, current_user.id, revision.interview_question, None)
+        return await run_interview_revision(revision, model, evidence)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

@@ -40,7 +40,7 @@ export const QuestionDocument = memo(function QuestionDocument({ questions, answ
       {questions.map((question) => {
         const versions = answersByQuestion.get(question.id) || [];
         return <article key={question.id} ref={(element) => { if (element) questionElements.current.set(question.id, element); else questionElements.current.delete(question.id); }} className="mb-10 scroll-mt-4 last:mb-0">
-          <div className="flex items-start justify-between gap-3"><h2 className="whitespace-pre-wrap text-xl font-semibold leading-relaxed tracking-tight">{question.content}</h2><button className={`${buttonVariants({ variant: "ghost", size: "sm" })} shrink-0`} onClick={() => onEdit(question.id)}>{tr("编辑问题", "Edit question")}</button></div>
+          <div className="flex items-start justify-between gap-3"><div role="heading" aria-level={2} className="min-w-0 whitespace-pre-wrap text-xl font-semibold leading-relaxed tracking-tight [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"><ReactMarkdown remarkPlugins={[remarkGfm]}>{question.content}</ReactMarkdown></div><button className={`${buttonVariants({ variant: "ghost", size: "sm" })} shrink-0`} onClick={() => onEdit(question.id)}>{tr("编辑问题", "Edit question")}</button></div>
           {(question.tags || []).length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{(question.tags || []).map((tag) => <span key={tag} className={questionTagStyle}>#{tag}</span>)}</div>}
           {versions.length ? <div className="mt-4 space-y-6">{versions.map((version) => {
             const project = version.project_id ? projectsById.get(version.project_id) : undefined;

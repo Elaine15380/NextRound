@@ -5,9 +5,13 @@ import { useLanguage } from "@/lib/ui-language";
 import { useEffect, useState, type ReactNode } from "react";
 import { apiClient } from "@/lib/api-client";
 import { buttonVariants } from "@/components/ui/button";
+import dynamic from "next/dynamic";
+import ReactMarkdown from "react-markdown";
+import { TagCombobox } from "./tag-combobox";
 
-type ImportItem = { content: string; answer: string; tags: string[]; tagText?: string };
-const input = "border-input placeholder:text-muted-foreground w-full rounded-md border bg-transparent px-3 py-2 text-sm";
+const AnswerEditor = dynamic(() => import("./answer-editor"), { ssr: false });
+
+type ImportItem = { content: string; answer: string; tags: string[]; tagText?: string; key?: string };
 const primary = buttonVariants();
 const secondary = buttonVariants({ variant: "outline" });
 
@@ -78,7 +82,7 @@ export function parseQuestions(text: string): ImportItem[] {
   return lines.map((line) => line.trim().replace(/^(?:[-*•]\s+|\d+[.、)）]\s*)/, "").trim()).filter(Boolean).map((content) => ({ content, answer: "", tags: [] }));
 }
 
-export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => Promise<void>; search?: ReactNode }) {
+export function QuestionLibraryTools({ onChanged, search, availableTags = [] }: { onChanged: () => Promise<void>; search?: ReactNode; availableTags?: string[] }) {
   const tr = useLanguage();
   const [mode, setMode] = useState<"new" | "import" | null>(null);
   const [items, setItems] = useState<ImportItem[]>([]);
@@ -115,7 +119,7 @@ export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => P
       const parsed = parseQuestions(text);
       if (!parsed.length) throw new Error(tr("没有识别到问题，请检查文件。", "No questions were found. Check the file."));
       if (parsed.length > 500) throw new Error(tr("单次最多导入 500 个问题，请分批导入。", "Import up to 500 questions at a time."));
-      setSourceText(text); setItems(parsed.map((item) => ({ ...item, tagText: item.tags.join(", ") })));
+      setSourceText(text); setItems(parsed.map((item, index) => ({ ...item, key: `${Date.now()}-${index}`, tagText: item.tags.join(", ") })));
     } catch (e) { setError(e instanceof Error ? e.message : tr("文件读取失败。", "Could not read the file.")); }
     finally { setBusy(false); }
   }
@@ -130,7 +134,6 @@ export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => P
       }));
       await apiClient.post("/interview/questions/import", { source: mode === "new" ? "用户添加" : "用户导入", questions });
       setItems([]); setNewContent(""); setNewAnswer(""); setTags(""); setMode(null);
-      setMessage(tr(`已保存 ${entries.length} 道问题。`, `Saved ${entries.length} questions.`));
       try { await onChanged(); } catch { setMessage(tr("问题已保存，但列表刷新失败，请刷新页面查看。", "Questions were saved, but the list could not refresh. Reload the page.")); }
     } catch (e) { setError(e instanceof Error ? e.message : tr("保存失败，请稍后重试。", "Save failed. Please try again.")); }
     finally { setBusy(false); }
@@ -147,7 +150,7 @@ export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => P
     finally { setBusy(false); }
   }
   return <>
-    <div className="sticky top-0 z-30 flex flex-wrap gap-2 bg-background py-2">
+    <div className="flex flex-wrap gap-2 bg-background py-2">
       <button className={primary} disabled={busy} onClick={() => { setMode(mode === "new" ? null : "new"); setError(""); }}>{tr("新建问题", "New question")}</button>
       <button className={secondary} disabled={busy} onClick={() => { setMode(mode === "import" ? null : "import"); setError(""); }}>{tr("导入问题", "Import questions")}</button>
       <button className={secondary} disabled={busy} onClick={() => void exportAll()}>{tr("导出全部问题", "Export all questions")}</button>
@@ -157,10 +160,31 @@ export function QuestionLibraryTools({ onChanged, search }: { onChanged: () => P
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
     {mode && <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
-      {mode === "new" ? <><h2 className="font-semibold">{tr("新建问题", "New question")}</h2><label className="block text-sm">{tr("问题", "Question")}<textarea className={`${input} mt-1`} rows={2} maxLength={5000} value={newContent} onChange={(e) => setNewContent(e.target.value)} /></label><label className="block text-sm">{tr("回答（可选）", "Answer (optional)")}<textarea className={`${input} mt-1`} rows={4} maxLength={20000} value={newAnswer} onChange={(e) => setNewAnswer(e.target.value)} /></label></> : <><h2 className="font-semibold">{tr("导入已有问题", "Import existing questions")}</h2><p className="text-xs text-muted-foreground">{tr("支持 Markdown、TXT 和 DOCX。Markdown 按标题层级识别问题及分类标签；无标题的普通文本按每行一道题，也支持“问题：”“回答：”格式。请核对拆分结果，最多 500 道。", "Supports Markdown, TXT and DOCX. Markdown headings define questions and tags; plain text can use one question per line or question/answer labels. Review up to 500 imported questions.")}</p><label className={`${secondary} cursor-pointer`}>{tr("选择文件", "Choose file")}<input className="sr-only" type="file" accept=".md,.txt,.docx" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label>{sourceText && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{tr("查看导入原文以便核对", "View imported text")}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3">{sourceText}</pre></details>}{items.map((item, i) => <div key={i} className="space-y-2 rounded-md border border-border p-3"><label className="block text-sm">{tr("问题", "Question")} {i + 1}<textarea className={`${input} mt-1`} rows={2} value={item.content} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, content: e.target.value } : v))} /></label><label className="block text-sm">{tr("回答（可选）", "Answer (optional)")}<textarea className={`${input} mt-1`} rows={3} value={item.answer} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, answer: e.target.value } : v))} /></label><label className="block text-sm">{tr("问题", "Question")} {i + 1} {tr("标签（逗号分隔）", "tags (comma-separated)")}<input className={`${input} mt-1`} value={item.tagText ?? item.tags.join(", ")} onChange={(e) => setItems((old) => old.map((v, n) => n === i ? { ...v, tagText: e.target.value } : v))} /></label><button className="text-sm text-muted-foreground underline" onClick={() => setItems((old) => old.filter((_, n) => n !== i))}>{tr("移除此项", "Remove item")}</button></div>)}</>}
-      <label className="block text-sm">{mode === "import" ? tr("额外添加到所有问题的标签（可选，逗号分隔）", "Tags for all questions (optional, comma-separated)") : tr("标签（多个标签用逗号分隔）", "Tags (comma-separated)")}<input className={`${input} mt-1`} placeholder={tr("例如：自我介绍, 产品, 项目经历", "For example: introduction, product, projects")} value={tags} onChange={(e) => setTags(e.target.value)} /></label>
+      {mode === "new" ? <>
+        <h2 className="font-semibold">{tr("新建问题", "New question")}</h2>
+        <div className="space-y-1 text-sm"><span>{tr("问题", "Question")}</span><AnswerEditor label={tr("问题", "Question")} value={newContent} onChange={setNewContent} /></div>
+        <div className="space-y-1 text-sm"><span>{tr("回答（可选）", "Answer (optional)")}</span><AnswerEditor label={tr("回答（可选）", "Answer (optional)")} value={newAnswer} onChange={setNewAnswer} /></div>
+      </> : <>
+        <h2 className="font-semibold">{tr("导入已有问题", "Import existing questions")}</h2>
+        <p className="text-xs text-muted-foreground">{tr("支持 Markdown、TXT 和 DOCX。请核对拆分结果，最多 500 道。", "Supports Markdown, TXT and DOCX. Review up to 500 imported questions.")}</p>
+        <label className={`${secondary} cursor-pointer`}>{tr("选择文件", "Choose file")}<input className="sr-only" type="file" accept=".md,.txt,.docx" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label>
+        {sourceText && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{tr("查看导入原文以便核对", "View imported text")}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3">{sourceText}</pre></details>}
+        {items.map((item, i) => <div key={item.key} className="space-y-2 rounded-md border border-border p-3">
+          <ImportEditor label={`${tr("问题", "Question")} ${i + 1}`} value={item.content} onChange={(value) => setItems((old) => old.map((v, n) => n === i ? { ...v, content: value } : v))} />
+          <ImportEditor label={tr("回答（可选）", "Answer (optional)")} value={item.answer} onChange={(value) => setItems((old) => old.map((v, n) => n === i ? { ...v, answer: value } : v))} />
+          <TagCombobox label={`${tr("问题", "Question")} ${i + 1} ${tr("标签（逗号分隔）", "tags (comma-separated)")}`} value={item.tagText ?? item.tags.join(", ")} onChange={(value) => setItems((old) => old.map((v, n) => n === i ? { ...v, tagText: value } : v))} tags={availableTags} />
+          <button className="text-sm text-muted-foreground underline" onClick={() => setItems((old) => old.filter((_, n) => n !== i))}>{tr("移除此项", "Remove item")}</button>
+        </div>)}
+      </>}
+      <TagCombobox label={mode === "import" ? tr("额外添加到所有问题的标签（可选，逗号分隔）", "Tags for all questions (optional, comma-separated)") : tr("标签（多个标签用逗号分隔）", "Tags (comma-separated)")} value={tags} onChange={setTags} tags={availableTags} />
       <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy || (mode === "new" ? !newContent.trim() : !items.length)} onClick={() => void save(mode === "new" ? [{ content: newContent, answer: newAnswer, tags: [] }] : items)}>{mode === "new" ? tr("保存问题", "Save question") : tr(`确认导入 ${items.length} 道问题`, `Import ${items.length} questions`)}</button><button className={secondary} disabled={busy} onClick={() => setMode(null)}>{tr("收起", "Collapse")}</button></div>
     </section>}
     </div>
   </>;
+}
+
+function ImportEditor({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const tr = useLanguage();
+  return <div className="space-y-1 text-sm"><div className="flex items-center justify-between"><span>{label}</span><button type="button" className="text-xs text-muted-foreground underline" onClick={() => setEditing((previous) => !previous)}>{editing ? tr("完成", "Done") : tr("编辑", "Edit")}</button></div>{editing ? <AnswerEditor label={label} value={value} onChange={onChange} /> : <div className="min-h-10 rounded-md border border-input px-3 py-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"><ReactMarkdown>{value || " "}</ReactMarkdown></div>}</div>;
 }

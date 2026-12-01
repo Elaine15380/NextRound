@@ -4,7 +4,7 @@ import { ANSWER_OPTIMIZATION_KEY } from "@/lib/answer-optimization-chat";
 import ChatPage from "./page";
 
 const stores = vi.hoisted(() => ({ reset: vi.fn(), clear: vi.fn() }));
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/stores", () => ({ useConversationStore: { getState: () => ({ reset: stores.reset }) }, useChatStore: { getState: () => ({ clearMessages: stores.clear }) } }));
 vi.mock("@/lib/api-client", () => ({ apiClient: api }));
 vi.mock("@/components/chat", () => ({ ConversationSidebar: () => null, ChatContainer: ({ optimizationPrompt }: { optimizationPrompt?: string }) => <div>{optimizationPrompt}</div> }));

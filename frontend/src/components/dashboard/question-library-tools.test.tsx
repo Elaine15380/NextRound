@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parseQuestions, QuestionLibraryTools } from "./question-library-tools";
 
+vi.mock("next/dynamic", () => ({ default: () => function Editor({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) { return <textarea aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />; } }));
+
 it("识别英文 Question 和 Answer 标签", () => {
   expect(parseQuestions("Question: Tell me about yourself\nAnswer: I build products."))
     .toEqual([{ content: "Tell me about yourself", answer: "I build products.", tags: [] }]);
@@ -40,7 +42,7 @@ it("不关联岗位即可创建问题和多标签", async () => {
   fireEvent.change(screen.getByLabelText("标签（多个标签用逗号分隔）"), { target: { value: "产品, #项目" } });
   fireEvent.click(screen.getByRole("button", { name: "保存问题" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/interview/questions/import", { source: "用户添加", questions: [{ content: "介绍项目", answer: "参与产品设计", tags: ["产品", "项目"] }] }));
-  expect(await screen.findByText("已保存 1 道问题。")).toBeInTheDocument();
+  expect(screen.queryByText("已保存 1 道问题。")).not.toBeInTheDocument();
 });
 
 it("导入前展示并允许修改识别的问答，确认后才保存", async () => {
@@ -50,9 +52,10 @@ it("导入前展示并允许修改识别的问答，确认后才保存", async (
   const file = new File([""], "questions.md", { type: "text/markdown" });
   Object.defineProperty(file, "text", { value: async () => "## 自我介绍\n原回答\n## 项目经验\n第二个回答" });
   fireEvent.change(screen.getByLabelText("选择文件"), { target: { files: [file] } });
-  expect(await screen.findByLabelText("问题 1")).toHaveValue("自我介绍");
+  expect(await screen.findByText("自我介绍")).toBeInTheDocument();
   expect(api.post).not.toHaveBeenCalled();
-  fireEvent.change(screen.getAllByLabelText("回答（可选）")[0]!, { target: { value: "修订后的回答" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "编辑" })[1]!);
+  fireEvent.change(screen.getByLabelText("回答（可选）"), { target: { value: "修订后的回答" } });
   fireEvent.click(screen.getByRole("button", { name: "确认导入 2 道问题" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/interview/questions/import", {
     source: "用户导入",
@@ -61,6 +64,22 @@ it("导入前展示并允许修改识别的问答，确认后才保存", async (
       { content: "项目经验", answer: "第二个回答", tags: [] },
     ],
   }));
+});
+
+it("新建和导入标签支持模糊选择，工具栏不固定", async () => {
+  render(<QuestionLibraryTools availableTags={["项目类问题/流量治理", "自我介绍"]} onChanged={vi.fn().mockResolvedValue(undefined)} />);
+  const create = screen.getByRole("button", { name: "新建问题" });
+  expect(create.parentElement?.className).not.toContain("sticky");
+  fireEvent.click(create);
+  const input = screen.getByLabelText("标签（多个标签用逗号分隔）");
+  fireEvent.change(input, { target: { value: "流量" } });
+  fireEvent.click(screen.getByRole("option", { name: "#项目类问题/流量治理" }));
+  expect(input).toHaveValue("项目类问题/流量治理, ");
+  fireEvent.click(screen.getByRole("button", { name: "导入问题" }));
+  const commonTags = screen.getByLabelText("额外添加到所有问题的标签（可选，逗号分隔）");
+  fireEvent.change(commonTags, { target: { value: "自我" } });
+  fireEvent.click(screen.getByRole("option", { name: "#自我介绍" }));
+  expect(commonTags).toHaveValue("自我介绍, ");
 });
 
 

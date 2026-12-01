@@ -1,5 +1,6 @@
 """Extract reviewable text from local documents without external services."""
 
+import csv
 import io
 import os
 import shutil
@@ -56,10 +57,33 @@ def _ocr_image(data: bytes) -> str:
         raise BadRequestError(message="无法读取图片，请检查图片格式和尺寸") from exc
 
 
-def extract_interview_document(data: bytes, filename: str) -> str:
+def extract_interview_document(data: bytes, filename: str, max_text_chars: int = MAX_TEXT_CHARS) -> str:
     if len(data) > MAX_DOCUMENT_BYTES:
         raise BadRequestError(message="文件超过 10 MB")
-    if filename.lower().endswith(".txt"):
+    if filename.lower().endswith(".csv"):
+        try:
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = data.decode("gb18030")
+            lines = []
+            length = 0
+            for row_number, row in enumerate(csv.reader(io.StringIO(text, newline=""), strict=True), 1):
+                if row_number > 10000 or len(row) > 200:
+                    raise BadRequestError(message="CSV 表格过大，请拆分文件后重试")
+                values = [value.replace("\r", " ").replace("\n", " ").replace("\t", " ") for value in row]
+                while values and not values[-1].strip():
+                    values.pop()
+                if values and any(value.strip() for value in values):
+                    line = "\t".join(values)
+                    length += len(line) + (1 if lines else 0)
+                    if length > max_text_chars:
+                        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
+                    lines.append(line)
+            content = "\n".join(lines)
+        except (UnicodeDecodeError, csv.Error) as exc:
+            raise BadRequestError(message="无法读取 CSV 文件，请检查格式或使用 UTF-8、GB18030 编码") from exc
+    elif filename.lower().endswith((".txt", ".md")):
         try:
             content = data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
@@ -94,8 +118,8 @@ def extract_interview_document(data: bytes, filename: str) -> str:
                         if ocr_text:
                             text = f"{text.strip()}\n{ocr_text}" if text.strip() else ocr_text
                     length += len(text)
-                    if length > MAX_TEXT_CHARS:
-                        raise BadRequestError(message="提取的文本超过 20000 字，请拆分后导入")
+                    if length > max_text_chars:
+                        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
                     pages.append(text)
                 content = "\n".join(pages)
         except ImportError as exc:
@@ -135,10 +159,10 @@ def extract_interview_document(data: bytes, filename: str) -> str:
         except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, RuntimeError, OSError) as exc:
             raise BadRequestError(message="无法读取 Word 文件，请检查文件是否损坏或加密") from exc
     else:
-        raise BadRequestError(message="文件格式不受支持，请使用 PDF、DOCX、TXT 或常见图片格式")
+        raise BadRequestError(message="文件格式不受支持，请使用 PDF、DOCX、CSV、TXT 或常见图片格式")
     content = content.strip()
     if not content:
         raise BadRequestError(message="未提取到文字，请检查文件内容")
-    if len(content) > MAX_TEXT_CHARS:
-        raise BadRequestError(message="提取的文本超过 20000 字，请拆分后导入")
+    if len(content) > max_text_chars:
+        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
     return content
