@@ -333,6 +333,7 @@ async def create_message(
     thinking: str | None = None,
     model_name: str | None = None,
     tokens_used: int | None = None,
+    reference_snapshot: dict | None = None,
 ) -> Message:
     """Create a new message."""
     message = Message(
@@ -342,6 +343,7 @@ async def create_message(
         thinking=thinking,
         model_name=model_name,
         tokens_used=tokens_used,
+        reference_snapshot=reference_snapshot,
     )
     db.add(message)
     await db.flush()

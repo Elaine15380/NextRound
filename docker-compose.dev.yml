@@ -25,6 +25,7 @@ services:
       - ENVIRONMENT=local
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
+      - INTERVIEW_SEARCH_DEFAULT_URL=http://interview-search:8080/search
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

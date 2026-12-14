@@ -1004,4 +1004,23 @@
 /* Keep each editor's formatting bar attached to its own content. */
 .nextround-editor .nextround-editor-toolbar {
   position: static;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
+
+/* Headings and inline formatting in question answers and the visual editor. */
+.nextround-rich-text :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  line-height: 1.35;
+  margin-block: 0.8em 0.4em;
+}
+.nextround-rich-text h1 { font-size: 1.7em; }
+.nextround-rich-text h2 { font-size: 1.45em; }
+.nextround-rich-text h3 { font-size: 1.25em; }
+.nextround-rich-text h4 { font-size: 1.12em; }
+.nextround-rich-text h5 { font-size: 1.05em; }
+.nextround-rich-text h6 { font-size: 1em; }
+.nextround-rich-text :is(strong, b) { font-weight: 700; }
+.nextround-rich-text :is(em, i) { font-style: italic; }
+.nextround-rich-text > :first-child { margin-top: 0; }

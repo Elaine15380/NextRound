@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/lib/ui-language";
 import type { ChatMessage, ChatMessageFile } from "@/types";
 import { ToolCallCard } from "./tool-call-card";
 import { MarkdownContent } from "./markdown-content";
@@ -111,6 +112,7 @@ interface MessageItemProps {
 }
 
 export function MessageItem({ message, groupPosition, onRegenerate }: MessageItemProps) {
+  const tr = useLanguage();
   const isUser = message.role === "user";
   const updateMessage = useChatStore((state) => state.updateMessage);
   const openPreview = useFilePreviewStore((s) => s.open);
@@ -314,6 +316,22 @@ export function MessageItem({ message, groupPosition, onRegenerate }: MessageIte
           <div className="mt-1">
             <SourcesButton sources={sources} onClick={() => openSources(sources, null)} />
           </div>
+        )}
+
+        {!isUser && !!message.referenceSources?.length && (
+          <details className="rounded-lg border border-border px-3 py-2 text-sm">
+            <summary className="cursor-pointer">
+              {tr("发送给 AI 的参考资料", "Sources sent to AI")} ({message.referenceSources.length})
+            </summary>
+            <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+              {message.referenceSources.map((source, index) => (
+                <li key={`${source.type}-${source.id}-${index}`}>
+                  <p className="font-medium">{source.title}</p>
+                  {source.text && <p className="whitespace-pre-wrap text-muted-foreground">{source.text}</p>}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {!message.isStreaming && message.content && (

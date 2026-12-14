@@ -15,12 +15,20 @@ export interface ChatMessageFile {
   file_type: string;
 }
 
+export interface ReferenceSource {
+  type: string;
+  id: string;
+  title: string;
+  text?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: MessageRole;
   content: string;
   timestamp: Date;
   toolCalls?: ToolCall[];
+  referenceSources?: ReferenceSource[];
   isStreaming?: boolean;
   /** Group ID for related messages in a multi-agent chain. */
   groupId?: string;

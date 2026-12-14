@@ -25,3 +25,13 @@ it("外部选择的新问题能更新编辑器，用户输入不会被覆盖", a
   await waitFor(() => expect(screen.getByText("新问题").closest("strong")).not.toBeNull());
 });
 
+
+it("标题格式以对应层级呈现在可视编辑器中", async () => {
+  const onChange = vi.fn();
+  render(<AnswerEditor value={"# 一级标题\n\n## 二级标题\n\n正文"} onChange={onChange} />);
+  const first = await screen.findByRole("heading", { name: "一级标题", level: 1 });
+  const second = screen.getByRole("heading", { name: "二级标题", level: 2 });
+  expect(first.closest(".nextround-rich-text")).not.toBeNull();
+  expect(second.closest(".nextround-rich-text")).not.toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});

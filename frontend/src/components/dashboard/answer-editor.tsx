@@ -8,7 +8,6 @@ import {
   tablePlugin, codeBlockPlugin, thematicBreakPlugin, toolbarPlugin,
   UndoRedo, BoldItalicUnderlineToggles, ListsToggle, BlockTypeSelect, type MDXEditorMethods,
 } from "@mdxeditor/editor";
-import "@mdxeditor/editor/style.css";
 
 export default function AnswerEditor({ value, onChange, label }: { value: string; onChange: (value: string) => void; label?: string }) {
   const tr = useLanguage();
@@ -55,7 +54,7 @@ export default function AnswerEditor({ value, onChange, label }: { value: string
         for (const [name, value] of Object.entries(values || {})) text = text.replaceAll(`{{${name}}}`, String(value));
         return text;
       }}
-      contentEditableClassName="answer-editor-content"
+      contentEditableClassName="answer-editor-content nextround-rich-text"
       onChange={(markdown, initialNormalize) => { if (!initialNormalize) { lastValue.current = markdown; onChange(markdown); } }}
       onError={() => setSourceFallback(true)}
       plugins={[

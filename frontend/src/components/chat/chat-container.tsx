@@ -23,8 +23,14 @@ import { useLanguage } from "@/lib/ui-language";
 
 const SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 150;
 
-export function ChatContainer({ reviewSessionId = null, optimizationPrompt = null, optimizationProjectId = null }: { reviewSessionId?: string | null; optimizationPrompt?: string | null; optimizationProjectId?: string | null }) {
-  const tr = useLanguage();
+export function ChatContainer({
+  reviewSessionId = null, optimizationPrompt = null, optimizationProjectId, optimizationQuestion,
+}: {
+  reviewSessionId?: string | null;
+  optimizationPrompt?: string | null;
+  optimizationProjectId?: string;
+  optimizationQuestion?: string;
+}) {
   const [reviewPrompt, setReviewPrompt] = useState("");
   const [reviewError, setReviewError] = useState("");
   const reviewSent = useRef(false);
@@ -49,10 +55,9 @@ export function ChatContainer({ reviewSessionId = null, optimizationPrompt = nul
   }, [fetchConversations, reviewSessionId]);
 
   const {
-    messages,
+    messages: allMessages,
     isConnected,
     isProcessing,
-    referenceSources,
     sendMessage,
     stopGeneration,
     clearMessages,
@@ -70,6 +75,8 @@ export function ChatContainer({ reviewSessionId = null, optimizationPrompt = nul
     conversationId: currentConversationId,
     onConversationCreated: handleConversationCreated,
   });
+
+  const messages = allMessages.filter((message) => (message.conversationId ?? null) === currentConversationId);
 
   useEffect(() => {
     const lastModel = [...currentMessages].reverse().find((message) => message.role === "assistant" && message.model_name)?.model_name;
@@ -106,8 +113,8 @@ export function ChatContainer({ reviewSessionId = null, optimizationPrompt = nul
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
     setModel("deepseek-flash");
-    sendMessage(optimizationPrompt, undefined, undefined, undefined, optimizationProjectId || undefined);
-  }, [optimizationPrompt, optimizationProjectId, isConnected, sendMessage, setModel]);
+    sendMessage(optimizationPrompt, undefined, undefined, undefined, optimizationProjectId, optimizationQuestion);
+  }, [optimizationPrompt, optimizationProjectId, optimizationQuestion, isConnected, sendMessage, setModel]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -175,6 +182,7 @@ export function ChatContainer({ reviewSessionId = null, optimizationPrompt = nul
           timestamp: new Date(msg.created_at),
           conversationId: msg.conversation_id,
           toolCalls,
+          referenceSources: msg.reference_sources,
           parts,
           user_rating: msg.user_rating ?? undefined,
           rating_count: msg.rating_count ?? undefined,
@@ -241,7 +249,6 @@ export function ChatContainer({ reviewSessionId = null, optimizationPrompt = nul
   return (
     <>
     {reviewError && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{reviewError}</div>}
-    {referenceSources?.length > 0 && <details className="mx-4 mt-2 rounded-lg border border-border bg-card p-3 text-sm"><summary className="cursor-pointer">{tr("本次发送给 AI 的参考资料", "Sources sent to AI")} ({referenceSources.length})</summary><div className="mt-2 max-h-48 space-y-3 overflow-y-auto">{referenceSources.map((item, index) => <div key={`${item.type}-${item.id}-${index}`}><p className="font-medium">{item.title}</p><p className="whitespace-pre-wrap text-muted-foreground">{item.text}</p></div>)}</div></details>}
     <ChatUI
       messages={messages}
       isConnected={isConnected}

@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Column, MetaData, Table, Uuid, create_engine
+from sqlalchemy import Column, MetaData, Table, Uuid, create_engine, select
 from sqlalchemy.orm import Session
 
 from app.agents.interview_session import SessionReview, TranscriptDraft
@@ -15,7 +15,7 @@ from app.api.deps import get_current_user, get_db_session
 from app.api.routes.v1.interview_review import get_review_model
 from app.api.routes.v1.interview_sessions import _extraction_failure, router
 from app.core.exceptions import AppException
-from app.db.models.interview import InterviewAnswerVersion, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewSession, InterviewSessionHistory
+from app.db.models.interview import InterviewAnswerVersion, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewSession, InterviewSessionHistory
 
 
 class ExtractionErrorTest(unittest.TestCase):
@@ -66,7 +66,11 @@ class InterviewSessionTest(unittest.IsolatedAsyncioTestCase):
         engine = create_engine("sqlite:///:memory:")
         metadata = MetaData()
         Table("users", metadata, Column("id", Uuid, primary_key=True))
-        for model in (InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewAnswerVersion, InterviewSession, InterviewSessionHistory):
+        for model in (
+            InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewAnswerVersion,
+            InterviewSession, InterviewSessionHistory, InterviewMaterial, InterviewResume,
+            InterviewResumeProject,
+        ):
             model.__table__.to_metadata(metadata)
         metadata.create_all(engine)
         owner, other = uuid4(), uuid4()
@@ -128,7 +132,37 @@ class InterviewSessionTest(unittest.IsolatedAsyncioTestCase):
                 history = await client.get(url + "/history")
                 self.assertEqual(history.status_code, 200)
                 self.assertEqual(history.json()[0]["review_result"]["summary"], "完成了一次问答")
+                # An explicit link is persisted independently of saved answer versions.
+                question = InterviewQuestion(user_id=owner, content="另一个问题", category="经历", source="测试")
+                private_question = InterviewQuestion(user_id=other, content="另一个问题", category="经历", source="测试")
+                db.add_all([question, private_question])
+                db.flush()
+                modified_pair = {**pair, "question": "另一个问题？"}
+                modified = await client.put(url + "/confirmed-pairs", json={
+                    "pairs": [modified_pair], "expected_revision": revised.json()["revision"],
+                })
+                links_url = url + "/question-links"
+                matches = (await client.get(links_url)).json()
+                self.assertEqual(matches["matches"], [{
+                    "pair_index": 0, "question_id": str(question.id), "question": question.content, "linked": False,
+                }])
+                payload = {"pair_index": 0, "expected_revision": modified.json()["revision"]}
+                foreign = await client.put(links_url, json={**payload, "question_id": str(private_question.id)})
+                self.assertEqual(foreign.status_code, 404)
+                linked = await client.put(links_url, json={**payload, "question_id": str(question.id)})
+                self.assertEqual(linked.status_code, 200, linked.text)
+                self.assertTrue((await client.get(links_url)).json()["matches"][0]["linked"])
+                self.assertEqual(db.scalars(select(InterviewAnswerVersion).where(
+                    InterviewAnswerVersion.question_id == question.id
+                )).all(), [])
+                self.assertEqual((await client.put(links_url, json={**payload, "question_id": None})).status_code, 409)
+                unlinked = await client.put(links_url, json={
+                    **payload, "question_id": None, "expected_revision": linked.json()["revision"],
+                })
+                self.assertEqual(unlinked.status_code, 200)
+                self.assertFalse((await client.get(links_url)).json()["matches"][0]["linked"])
                 user.id = other
+                self.assertEqual((await client.get(links_url)).status_code, 404)
                 self.assertEqual((await client.get(url)).status_code, 404)
                 self.assertEqual((await client.get(url + "/history")).status_code, 404)
                 self.assertEqual((await client.get(base, params={"project_id": str(project.id)})).status_code, 404)

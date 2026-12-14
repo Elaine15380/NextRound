@@ -65,6 +65,22 @@ describe("面试工作台", () => {
     } finally { rect.mockRestore(); }
   });
 
+  it("打开问题编辑时页面回到顶部，不改变大纲滚动位置", async () => {
+    window.history.replaceState(null, "", "/interview?view=questions");
+    render(<main><InterviewPage /></main>);
+    const question = await screen.findByRole("heading", { name: "谈谈项目经历" });
+    const outline = screen.getByLabelText("问题大纲");
+    const main = outline.closest("main")!;
+    main.scrollTop = 900;
+    outline.scrollTop = 120;
+
+    fireEvent.click(within(question.closest("article")!).getByRole("button", { name: "编辑问题" }));
+
+    expect(await screen.findByLabelText("回答逐字稿")).toBeInTheDocument();
+    expect(main.scrollTop).toBe(0);
+    expect(outline.scrollTop).toBe(120);
+  });
+
   it("问题库无需等待岗位列表，也不加载岗位记录", async () => {
     window.history.replaceState(null, "", "/interview?view=questions&project=project-1");
     let resolveProjects: (value: unknown[]) => void = () => {};

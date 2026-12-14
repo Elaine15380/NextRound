@@ -21,6 +21,7 @@ from app.schemas.conversation import (
     DemoConversationSummary,
     MessageCreate,
     MessageRead,
+    ReferenceSource,
     ToolCallComplete,
     ToolCallCreate,
 )
@@ -388,9 +389,10 @@ class ConversationService:
         limit: int = 100,
         include_tool_calls: bool = False,
         user_id: UUID | None = None,
+        reference_user_id: UUID | None = None,
     ) -> tuple[list[Message | MessageRead], int]:
-        """When user_id is provided, messages are enriched with user_rating and rating_count."""
-        await self.get_conversation(conversation_id)
+        """Enrich messages with ratings and private source snapshots when requested."""
+        await self.get_conversation(conversation_id, user_id=user_id)
         items = await conversation_repo.get_messages_by_conversation(
             self.db,
             conversation_id,
@@ -399,6 +401,7 @@ class ConversationService:
             include_tool_calls=include_tool_calls,
         )
         total = await conversation_repo.count_messages(self.db, conversation_id)
+        user_ratings, rating_counts = {}, {}
         if user_id is not None and items:
             message_ids = [msg.id for msg in items]
             user_ratings = await message_rating_repo.get_user_ratings_for_messages(
@@ -408,9 +411,15 @@ class ConversationService:
                 self.db, message_ids=message_ids
             )
 
+        if user_id is not None or reference_user_id is not None:
             enriched: list[Message | MessageRead] = []
             for msg in items:
+                snapshot = msg.reference_snapshot or {}
                 msg_schema = MessageRead.model_validate(msg)
+                if reference_user_id and snapshot.get("user_id") == str(reference_user_id):
+                    msg_schema.reference_sources = [
+                        ReferenceSource.model_validate(source) for source in snapshot["sources"]
+                    ]
                 msg_schema.user_rating = user_ratings.get(msg.id)
                 msg_schema.rating_count = rating_counts.get(msg.id)
                 enriched.append(msg_schema)
@@ -423,6 +432,7 @@ class ConversationService:
         data: MessageCreate,
         *,
         user_id: UUID | None = None,
+        reference_snapshot: dict | None = None,
     ) -> Message:
         conversation = await self.get_conversation(
             conversation_id,
@@ -448,6 +458,7 @@ class ConversationService:
             thinking=data.thinking,
             model_name=data.model_name,
             tokens_used=data.tokens_used,
+            reference_snapshot=reference_snapshot,
         )
 
     async def delete_message(self, message_id: UUID) -> bool:

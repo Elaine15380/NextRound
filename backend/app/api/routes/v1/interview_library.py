@@ -21,7 +21,6 @@ from app.schemas.interview_library import (
     ProjectImageRead, ProjectWithImagesCreate, InterviewRecordRead, InterviewRecordUpdate, QuestionImport, ResumeRead, ResumeUpdate, AnswerVersionCreate, AnswerVersionRead, FactCreate, FactRead, FactUpdate, ProjectCreate, ProjectRead, ProjectUpdate, QuestionCreate, QuestionRead, QuestionUpdate, SuggestQuestionsCreate,
 )
 from app.schemas.interview_library import AnswerVersionUpdate, answer_version_title
-from app.schemas.interview_review import ProjectAnswerRevisionCreate
 from app.schemas.interview_sources import ConfirmSearchQuestion, QuestionSourceRead, SearchRunRead
 from app.services.interview_library import InterviewLibraryService
 from app.repositories import interview_library as library_repo
@@ -479,20 +478,6 @@ async def prepare_questions(project_id: UUID, data: SuggestQuestionsCreate, user
         return await suggest_questions(model, jd, [fact.content for fact in facts], resume.content if resume else None, evidence)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="问题生成暂时不可用，请稍后重试。") from exc
-
-
-@router.post("/projects/{project_id}/revise")
-async def revise_project_answer(project_id: UUID, data: ProjectAnswerRevisionCreate, user: CurrentUser, db: DBSession, model: Annotated[Any, Depends(get_review_model)]):
-    from app.agents.interview_revision import run_interview_revision
-    from app.schemas.interview_review import InterviewAnswerRevisionCreate
-    jd = await InterviewLibraryService(db).get_effective_jd(user.id, project_id)
-    revision = InterviewAnswerRevisionCreate(job_description=jd, **data.model_dump())
-    try:
-        from app.services.interview_retrieval import retrieve_evidence
-        evidence = await retrieve_evidence(db, user.id, data.interview_question, project_id)
-        return await run_interview_revision(revision, model, evidence)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="回答改写暂时不可用，请稍后重试。") from exc
 
 
 @router.post("/projects/{project_id}/search-questions", response_model=SearchResults)

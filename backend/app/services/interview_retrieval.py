@@ -7,13 +7,21 @@ from sqlalchemy.orm import defer
 
 from app.db.models.interview import InterviewAnswerVersion, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewSession
 from app.services.interview_library import InterviewLibraryService
+from app.repositories.interview_library import get_owned
 from app.services.evidence_ranking import rank_evidence
 
 
-async def collect_evidence(db, user_id: UUID, project_id: UUID | None):
+async def collect_evidence(
+    db, user_id: UUID, project_id: UUID | None, *,
+    pinned_resume_id: UUID | None = None, use_linked_resume: bool = True, include_jd: bool = True,
+):
     service = InterviewLibraryService(db)
     project = await service.get_project(user_id, project_id) if project_id else None
-    resume = await service.get_project_resume(user_id, project_id) if project else None
+    resume = None
+    if project and pinned_resume_id:
+        resume = await get_owned(db, InterviewResume, user_id, pinned_resume_id)
+    elif project and use_linked_resume:
+        resume = await service.get_project_resume(user_id, project_id)
     candidates = []
 
     def add(kind, identifier, title, text):
@@ -21,7 +29,9 @@ async def collect_evidence(db, user_id: UUID, project_id: UUID | None):
             candidates.append({"type": kind, "id": str(identifier), "title": title, "text": text})
 
     if project:
-        add("job_description", project.id, "岗位描述", await service.get_effective_jd(user_id, project.id))
+        if include_jd:
+            jd = await service.get_effective_jd(user_id, project.id, allow_empty=True)
+            add("job_description", project.id, "岗位描述", jd)
         for round_ in (project.interview_record or {}).get("rounds", []):
             add("round_summary", project.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
             add("round_questions", project.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
@@ -64,8 +74,14 @@ async def collect_evidence(db, user_id: UUID, project_id: UUID | None):
     return candidates
 
 
-async def retrieve_evidence(db, user_id: UUID, query: str, project_id: UUID | None):
-    candidates = await collect_evidence(db, user_id, project_id)
+async def retrieve_evidence(
+    db, user_id: UUID, query: str, project_id: UUID | None, *,
+    pinned_resume_id: UUID | None = None, use_linked_resume: bool = True, include_jd: bool = True,
+):
+    candidates = await collect_evidence(
+        db, user_id, project_id, pinned_resume_id=pinned_resume_id,
+        use_linked_resume=use_linked_resume, include_jd=include_jd,
+    )
     if os.environ.get("NEXTROUND_VECTOR_SEARCH", "").lower() == "true":
         from app.services.vector_retrieval import rank_vectors
         return await rank_vectors(db, user_id, query, candidates, reconcile=project_id is None)

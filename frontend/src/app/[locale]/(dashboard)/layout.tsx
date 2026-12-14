@@ -1,3 +1,4 @@
+import "@mdxeditor/editor/style.css";
 import { Header, Sidebar } from "@/components/layout";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { CommandPalette } from "@/components/layout/command-palette";

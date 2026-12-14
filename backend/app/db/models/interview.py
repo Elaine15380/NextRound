@@ -120,6 +120,7 @@ class InterviewSession(Base, TimestampMixin):
     draft_pairs: Mapped[list | None] = mapped_column(JSON, nullable=True)
     draft_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     confirmed_pairs: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    question_links: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
     review_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     revision: Mapped[int] = mapped_column(default=0)
 

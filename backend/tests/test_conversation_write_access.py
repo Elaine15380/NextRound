@@ -26,7 +26,7 @@ def _service(*, get_conversation: AsyncMock, add_message: AsyncMock) -> MagicMoc
     return service
 
 
-async def _persist(service: MagicMock, user: MagicMock) -> tuple[str | None, bool, str | None]:
+async def _persist(service: MagicMock, user: MagicMock) -> tuple[str | None, bool, uuid.UUID | None]:
     @asynccontextmanager
     async def _db():
         yield MagicMock()

@@ -66,11 +66,9 @@
 
 ## 公开面经检索配置
 
-后端 `POST /api/v1/interview-library/projects/{project_id}/search-questions` 支持配置 SearXNG 的 JSON 搜索端点，服务端环境变量为 `INTERVIEW_SEARCH_URL`（完整搜索端点地址）。未配置或服务不可用时返回 503。请求仅将公司和岗位名称及通用查询词发送到搜索服务，不发送 JD、简历或个人经历；搜索服务的运营者仍能看到查询内容。
+「检索面经」通过 `POST /api/v1/interview-library/projects/{project_id}/search-clues` 调用 SearXNG，展示标题、公开链接和搜索摘要。查询只包含公司、岗位名称与通用面试关键词。检索过程不调用模型。
 
-结果包含来源链接、标题、搜索摘要、获取时间、AI 关联的候选问题及摘要原文引用。只有能在摘要中逐字找到的引用会计入不同来源链接数；该数字不等于真实面试频率，也不能证明问题与引用确实相关。搜索结果会保存；用户确认候选问题后才写入问题库并关联来源。若用户更改问题文字，则不自动附加来源。AI 对摘要的关联可能有误，必须打开原文核实；当前不抓取原文，也不声称统计真实高频。检索服务可能另有费用；后续模型摘要调用 DeepSeek 也可能产生费用。
-
-本地开发已提供可选的 `docker-compose.search.yml`：与 `docker-compose.dev.yml` 一起使用，SearXNG 只加入内部网络，不映射公网端口；其查询仍会发送给上游搜索引擎。`search/searxng.env` 是本机私有配置，不要提交或输出。重新启动服务时，需要同时指定两个 Compose 文件，否则后端不会连接此检索服务。检索联调使用过虚构关键词；真实 DeepSeek 验证使用过虚构问答，可能产生少量费用。
+`docker-compose.search.yml` 用于启动仅在内部网络提供服务的 SearXNG，当前使用 Yahoo、Yandex 和 360 搜索。后端在 `docker-compose.yml` 和 `docker-compose.dev.yml` 中都默认连接 `http://interview-search:8080/search`。如已配置 `INTERVIEW_SEARCH_URL`，优先使用该地址。搜索服务不可用时，接口返回 503。`search/searxng.env` 是本机私有配置，不要提交或输出。
 
 本地使用检索服务时的启动方式：
 

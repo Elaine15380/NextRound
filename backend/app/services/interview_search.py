@@ -17,7 +17,10 @@ class SearchUnavailable(AppException):
 
 async def search_interview_sources(company: str, position: str, *, limit: int = 10) -> list[dict[str, str]]:
     """Query the configured SearXNG JSON endpoint; no personal facts or JD are sent."""
-    endpoint = os.getenv("INTERVIEW_SEARCH_URL", "").strip()
+    endpoint = (
+        os.getenv("INTERVIEW_SEARCH_URL", "").strip()
+        or os.getenv("INTERVIEW_SEARCH_DEFAULT_URL", "").strip()
+    )
     if not endpoint:
         raise SearchUnavailable()
     parsed_endpoint = urlsplit(endpoint)
@@ -37,6 +40,8 @@ async def search_interview_sources(company: str, position: str, *, limit: int = 
         results = payload.get("results", [])
         if not isinstance(results, list):
             raise ValueError("invalid search response")
+        if not results and payload.get("unresponsive_engines"):
+            raise SearchUnavailable(message="上游搜索引擎暂未能返回面经线索，请稍后重试。")
         unique = set()
         sources = []
         for item in results[:100]:

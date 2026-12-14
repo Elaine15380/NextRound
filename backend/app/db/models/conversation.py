@@ -39,6 +39,8 @@ class Conversation(Base, TimestampMixin):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
+    interview_context: Mapped[dict[str, str | None] | None] = mapped_column(JSONB, nullable=True)
+
     messages: Mapped[list["Message"]] = relationship(
         "Message",
         back_populates="conversation",
@@ -77,6 +79,8 @@ class Message(Base, TimestampMixin):
     thinking: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tokens_used: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    reference_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     conversation: Mapped["Conversation"] = relationship("Conversation", back_populates="messages")
     tool_calls: Mapped[list["ToolCall"]] = relationship(

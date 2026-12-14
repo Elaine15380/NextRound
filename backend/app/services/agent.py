@@ -18,9 +18,12 @@ from uuid import UUID
 
 from fastapi import WebSocket, WebSocketDisconnect
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from sqlalchemy import select, tuple_
+from sqlalchemy.orm import aliased
 
 from app.api.deps import get_conversation_service
 from app.core.exceptions import AuthorizationError, NotFoundError
+from app.db.models.conversation import Message
 from app.db.session import get_db_context
 from app.schemas.conversation import (
     ConversationCreate,
@@ -102,17 +105,11 @@ async def persist_user_turn(
     file_ids: list[Any],
     requested_conversation_id: str | None,
     current_conversation_id: str | None,
-) -> tuple[str | None, bool, str | None]:
+) -> tuple[str | None, bool, UUID | None]:
     """Resolve the conversation, persist the user message, and link any uploaded files.
 
-    Returns ``(conversation_id, was_newly_created, organization_id)``. When
-    ``was_newly_created`` is True the caller should emit a ``conversation_created``
-    WebSocket event. ``organization_id`` is the conversation's owning org (the user's
-    Personal org for new conversations) so usage events can be billed correctly;
-    None when teams are disabled or no org context is available.
-
-    Other failures to persist are logged and the turn goes on; an access refusal
-    is not one of them.
+    Returns the conversation ID, whether it was created, and the saved message ID.
+    The message ID anchors history replay even if another client writes concurrently.
 
     Raises:
         NotFoundError: The requested conversation does not exist, or is neither
@@ -120,7 +117,7 @@ async def persist_user_turn(
         AuthorizationError: It is shared with the user read-only.
     """
     newly_created = False
-    organization_id: str | None = None
+    user_message_id: UUID | None = None
     try:
         async with get_db_context() as db:
             conv_service = get_conversation_service(db)
@@ -156,13 +153,14 @@ async def persist_user_turn(
                     await conv_service.link_files_to_message(user_msg.id, file_ids)
                 except Exception as e:
                     logger.warning("Failed to link files: %s", e)
+        user_message_id = user_msg.id
     except (NotFoundError, AuthorizationError):
         # Access decisions are not persistence hiccups: the caller refuses the turn.
         raise
     except Exception as e:
         logger.warning("Failed to persist conversation: %s", e)
 
-    return current_conversation_id, newly_created, organization_id
+    return current_conversation_id, newly_created, user_message_id
 
 
 def normalize_tool_args(args: Any) -> dict[str, Any]:
@@ -179,34 +177,27 @@ HISTORY_REPLAY_LIMIT = 100
 
 
 async def load_conversation_history(
-    conversation_id: str, *, current_prompt: str
+    conversation_id: UUID, *, before_message_id: UUID
 ) -> list[dict[str, str]]:
-    """A stored conversation's user and assistant messages, oldest first, to resume it.
-
-    A session holds the conversation in memory only while it lasts; reconnecting,
-    or switching to another conversation, would otherwise start the model from
-    nothing. The most recent ``HISTORY_REPLAY_LIMIT`` messages are replayed.
-    ``persist_user_turn`` has already stored ``current_prompt`` as the last
-    message - it is this turn's prompt, so it is left out rather than sent twice.
-
-    The caller has already checked the user may access the conversation.
-    """
-    async with get_db_context() as db:
-        conv_service = get_conversation_service(db)
-        _, total = await conv_service.list_messages(UUID(conversation_id), limit=1)
-        messages, _ = await conv_service.list_messages(
-            UUID(conversation_id),
-            skip=max(0, total - HISTORY_REPLAY_LIMIT - 1),
-            limit=HISTORY_REPLAY_LIMIT + 1,
+    """Replay recent messages that precede this turn in its authorized conversation."""
+    anchor = aliased(Message)
+    before = select(anchor.created_at, anchor.id).where(
+        anchor.conversation_id == conversation_id, anchor.id == before_message_id
+    ).scalar_subquery()
+    statement = (
+        select(Message.role, Message.content)
+        .where(
+            Message.conversation_id == conversation_id,
+            tuple_(Message.created_at, Message.id) < before,
+            Message.role.in_(("user", "assistant")),
+            Message.content != "",
         )
-    history = [
-        {"role": m.role, "content": m.content}
-        for m in messages
-        if m.role in ("user", "assistant") and m.content
-    ]
-    if history and history[-1] == {"role": "user", "content": current_prompt}:
-        history.pop()
-    return history[-HISTORY_REPLAY_LIMIT:]
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(HISTORY_REPLAY_LIMIT)
+    )
+    async with get_db_context() as db:
+        rows = (await db.execute(statement)).all()
+    return [{"role": role, "content": content} for role, content in reversed(rows)]
 
 
 async def persist_assistant_turn(
@@ -215,6 +206,8 @@ async def persist_assistant_turn(
     model_name: str | None,
     collected_tool_calls: list[dict[str, Any]],
     thinking: str | None = None,
+    *,
+    reference_snapshot: dict | None = None,
 ) -> str | None:
     """Persist the assistant message and any tool calls. Returns the saved message id."""
     try:
@@ -225,6 +218,7 @@ async def persist_assistant_turn(
                 MessageCreate(
                     role="assistant", content=output, thinking=thinking, model_name=model_name
                 ),
+                reference_snapshot=reference_snapshot,
             )
             for tc in collected_tool_calls:
                 try:

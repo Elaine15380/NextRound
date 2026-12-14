@@ -12,8 +12,9 @@ from app.db.models.interview import InterviewProject, InterviewQuestion, Intervi
 from app.repositories import interview_library as repo
 from app.repositories.interview_session import InterviewChangedError, update_if_current
 from app.schemas.interview_library import AnswerVersionCreate
-from app.schemas.interview_session import ConfirmedPairToLibrary, ConfirmPairs, SessionCreate
+from app.schemas.interview_session import ConfirmedPairToLibrary, ConfirmPairs, PairQuestionLinkUpdate, SessionCreate
 from app.services.interview_library import InterviewLibraryService
+from app.services.interview_question_match import preserve_question_links, suggest_question_links
 
 
 class InterviewSessionService:
@@ -61,7 +62,12 @@ class InterviewSessionService:
         if item.revision != data.expected_revision:
             raise InterviewChangedError()
         previous = {"session_id": item.id, "revision": item.revision, "confirmed_pairs": item.confirmed_pairs, "review_result": item.review_result}
-        updated = await update_if_current(self.db, item, confirmed_pairs=[p.model_dump() for p in data.pairs], draft_pending=False, review_result=None)
+        pairs = [pair.model_dump() for pair in data.pairs]
+        links = preserve_question_links(item.confirmed_pairs or [], pairs, item.question_links or {})
+        updated = await update_if_current(
+            self.db, item, confirmed_pairs=pairs, question_links=links,
+            draft_pending=False, review_result=None,
+        )
         if previous["confirmed_pairs"] is not None or previous["review_result"] is not None:
             await repo.create(self.db, InterviewSessionHistory, user_id, previous)
         return updated
@@ -104,6 +110,51 @@ class InterviewSessionService:
         await self.get(user_id, session_id)
         return await repo.list_owned(self.db, InterviewSessionHistory, user_id, session_id=session_id, skip=skip, limit=limit)
 
+    async def question_matches(self, user_id: UUID, session_id: UUID):
+        item = await self.get(user_id, session_id)
+        if not item.confirmed_pairs or item.draft_pending:
+            return {"revision": item.revision, "matches": []}
+
+        rows = await self.db.execute(
+            select(InterviewQuestion.id, InterviewQuestion.content).where(InterviewQuestion.user_id == user_id)
+        )
+        questions = [question for question in rows if question.content.strip()]
+        by_id = {str(question.id): question for question in questions}
+        links = item.question_links or {}
+        linked = {}
+        pending = {}
+        for index, pair in enumerate(item.confirmed_pairs):
+            existing = by_id.get(links.get(str(index)))
+            if existing:
+                linked[index] = existing
+            else:
+                pending[index] = pair["question"]
+        suggestions = await suggest_question_links(self.db, user_id, pending, questions)
+        return {
+            "revision": item.revision,
+            "matches": [
+                {"pair_index": index, "question_id": question.id, "question": question.content, "linked": index in linked}
+                for index, question in sorted({**linked, **suggestions}.items())
+            ],
+        }
+
+    async def update_question_link(self, user_id: UUID, session_id: UUID, data: PairQuestionLinkUpdate):
+        item = await self.get(user_id, session_id)
+        if item.revision != data.expected_revision:
+            raise InterviewChangedError()
+        if item.draft_pending or not item.confirmed_pairs or data.pair_index >= len(item.confirmed_pairs):
+            raise BadRequestError(message="请选择已确认的问答")
+        if not item.confirmed_pairs[data.pair_index]["question"].strip():
+            raise BadRequestError(message="请先填写面试问题")
+        links = dict(item.question_links or {})
+        key = str(data.pair_index)
+        if data.question_id:
+            question = await self.library.get_question(user_id, data.question_id)
+            links[key] = str(question.id)
+        else:
+            links.pop(key, None)
+        return await update_if_current(self.db, item, question_links=links)
+
     async def save_pair(self, user_id: UUID, session_id: UUID, data: ConfirmedPairToLibrary):
         item = await self.get(user_id, session_id)
         if item.revision != data.expected_revision:
@@ -125,4 +176,6 @@ class InterviewSessionService:
             title=data.title, content=pair["answer"], project_id=item.project_id,
         ))
         await repo.update(self.db, answer, {"source_session_id": item.id, "source_pair_index": data.pair_index, "source_pair_snapshot": pair})
+        item.question_links = {**(item.question_links or {}), str(data.pair_index): str(question.id)}
+        await self.db.flush()
         return {"question_id": question.id, "answer_id": answer.id}

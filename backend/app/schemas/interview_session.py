@@ -91,3 +91,21 @@ class ConfirmedPairToLibrary(InputModel):
     category: str = Field(min_length=1, max_length=100)
     title: str = Field(min_length=1, max_length=255)
     question_id: UUID | None = None
+
+
+class PairQuestionLinkUpdate(InputModel):
+    pair_index: int = Field(ge=0)
+    expected_revision: int = Field(ge=0)
+    question_id: UUID | None
+
+
+class PairQuestionMatch(BaseModel):
+    pair_index: int
+    question_id: UUID
+    question: str
+    linked: bool
+
+
+class PairQuestionMatches(BaseModel):
+    revision: int
+    matches: list[PairQuestionMatch]

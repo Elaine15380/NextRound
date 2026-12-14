@@ -8,9 +8,12 @@ vi.mock("@/lib/api-client", () => ({ apiClient: api }));
 const pair = { question: "请介绍项目？", answer: "参与了调研", source_excerpt: "原文", uncertainty: "" };
 const initial = { id: "session-1", title: "一面复盘", revision: 0, draft_pairs: null, confirmed_pairs: null };
 
-beforeEach(() => { vi.clearAllMocks(); });
-function Harness() {
-  const [session, setSession] = useState<RoundSession>();
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.get.mockResolvedValue({ revision: -1, matches: [] });
+});
+function Harness({ existing }: { existing?: RoundSession }) {
+  const [session, setSession] = useState<RoundSession | undefined>(existing);
   return <RoundTranscript projectId="project-1" roundId="round-1" roundName="一面" session={session} ensureSaved={async () => true} onLinked={async () => {}} onSessionChange={setSession} onPendingChange={() => {}} onWorkingChange={() => {}} />;
 }
 
@@ -63,4 +66,38 @@ it("重新打开时优先显示待确认的草稿，已确认内容仍保留在�
   render(<RoundTranscript projectId="project-1" roundId="round-1" roundName="一面" session={saved} ensureSaved={async () => true} onLinked={async () => {}} onSessionChange={() => {}} onPendingChange={() => {}} onWorkingChange={() => {}} />);
   expect(screen.getByLabelText("问题 1")).toHaveValue("新识别的问题");
   expect(saved.confirmed_pairs[0]?.question).toBe("请介绍项目？");
+});
+
+
+it("用户确认后才建立关联，重新打开仍能查看并取消", async () => {
+  let saved = { ...initial, confirmed_pairs: [pair], revision: 2 };
+  let linked = false;
+  api.get.mockImplementation(async () => ({
+    revision: saved.revision,
+    matches: [{ pair_index: 0, question_id: "question-1", question: "请介绍你负责的项目", linked }],
+  }));
+  api.put.mockImplementation(async (_path, payload) => {
+    linked = Boolean(payload.question_id);
+    saved = { ...saved, revision: saved.revision + 1 };
+    return saved;
+  });
+  const { unmount } = render(<Harness existing={saved} />);
+  const confirm = await screen.findByRole("button", { name: "确认关联" });
+  expect(api.put).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  expect(await screen.findByText("已关联")).toBeInTheDocument();
+  expect(api.put).toHaveBeenCalledWith("/interview/sessions/session-1/question-links", {
+    pair_index: 0, question_id: "question-1", expected_revision: 2,
+  });
+
+  unmount();
+  render(<Harness existing={saved} />);
+  expect(await screen.findByRole("link", { name: "请介绍你负责的项目" })).toHaveAttribute(
+    "href", "?view=questions&read_question=question-1",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "取消关联" }));
+  expect(await screen.findByRole("button", { name: "确认关联" })).toBeInTheDocument();
+  expect(api.put).toHaveBeenLastCalledWith("/interview/sessions/session-1/question-links", {
+    pair_index: 0, question_id: null, expected_revision: 3,
+  });
 });

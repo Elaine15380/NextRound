@@ -9,12 +9,12 @@ async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
   const joined = path.join("/");
   const id = "[0-9a-fA-F-]{36}";
-  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|materials|tencent-docs|feishu|evidence|answers|tags|xiaohongshu)(/(${id}|search|read|suggest-questions|search-questions|search-clues|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|revise|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
-  const sessions = new RegExp(`^sessions(/(${id}|extract|confirmed-pairs|review|save-pair|parse-document|history|conversation))*$`);
-  if (!library.test(joined) && !sessions.test(joined) && joined !== "revise") {
+  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|materials|tencent-docs|feishu|evidence|answers|tags|xiaohongshu)(/(${id}|search|read|suggest-questions|search-questions|search-clues|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
+  const sessions = new RegExp(`^sessions(/(${id}|extract|confirmed-pairs|review|save-pair|question-links|parse-document|history|conversation))*$`);
+  if (!library.test(joined) && !sessions.test(joined)) {
     return NextResponse.json({ detail: "Not found" }, { status: 404 });
   }
-  const target = joined === "revise" ? "interview-reviews/revise" : joined.startsWith("sessions") ? joined.replace(/^sessions/, "interview-sessions") : `interview-library/${joined}`;
+  const target = joined.startsWith("sessions") ? joined.replace(/^sessions/, "interview-sessions") : `interview-library/${joined}`;
   try {
     const imageRequest = request.method === "GET" && new RegExp(`^projects/${id}/jd-images/${id}$`).test(joined);
     const multipart = (request.method === "PUT" && new RegExp(`^materials/${id}/file$`).test(joined)) || joined === "sessions/parse-document" || (["resumes", "materials"].includes(joined) && request.method === "POST") || (joined === "projects/with-images" && request.method === "POST") || (/^projects\/[0-9a-fA-F-]{36}\/jd$/.test(joined) && request.method === "PUT");

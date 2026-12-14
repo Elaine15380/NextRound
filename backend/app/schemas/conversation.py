@@ -85,6 +85,15 @@ class MessageFileRead(BaseSchema):
     file_type: str
 
 
+class ReferenceSource(BaseSchema):
+    """A source or excerpt included in the assistant's input."""
+
+    type: str
+    id: str
+    title: str
+    text: str = ""
+
+
 class MessageRead(MessageBase, TimestampSchema):
     """Schema for reading a message (API response)."""
 
@@ -92,6 +101,7 @@ class MessageRead(MessageBase, TimestampSchema):
     conversation_id: UUID
     model_name: str | None = None
     tokens_used: int | None = None
+    reference_sources: list[ReferenceSource] = Field(default_factory=list)
     tool_calls: list[ToolCallRead] = Field(default_factory=list)
     files: list[MessageFileRead] = Field(default_factory=list)
     user_rating: int | None = Field(

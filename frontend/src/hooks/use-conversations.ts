@@ -85,10 +85,13 @@ export function useConversations() {
       setCurrentMessages([]);
       try {
         const msgs = await apiClient.get<MessagesResponse>(`/conversations/${urlId}/messages`);
-        setCurrentMessages(msgs.items);
+        if (useConversationStore.getState().currentConversationId === urlId) {
+          setCurrentMessages(msgs.items);
+        }
       } catch {
-        // Not accessible (deleted, no permission) — clear the stale id
-        setCurrentConversationId(null);
+        if (useConversationStore.getState().currentConversationId === urlId) {
+          setCurrentConversationId(null);
+        }
       }
     }
   }, [queryClient, setCurrentConversationId, setCurrentMessages, clearMessages]);
@@ -164,7 +167,7 @@ export function useConversations() {
           signal: controller.signal,
         });
         // Guard against a superseded request resolving after a newer select.
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || useConversationStore.getState().currentConversationId !== id) return;
         setCurrentMessages(response.items);
       } catch (err) {
         // Ignore aborted/superseded requests — they're expected on rapid switch.

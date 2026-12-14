@@ -203,12 +203,11 @@ class InterviewLibraryApiTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(legacy_result.status_code, 200)
                 legacy_ocr.assert_called_once()
                 self.assertEqual(image_row.extracted_text, "历史图片识别")
-                fake_revision = AsyncMock(return_value={"revised_answer": "回答", "revision_notes": [], "facts_to_confirm": []})
-                with patch("app.agents.interview_revision.run_interview_revision", fake_revision), patch("app.services.interview_library.extract_interview_document", side_effect=AssertionError("unexpected repeat OCR")):
-                    revised = await client.post(f"{prefix}/projects/{image_project_id}/revise", json={"interview_question": "问题", "original_answer": "回答", "review_feedback": "建议", "user_notes": "备注"})
-                self.assertEqual(revised.status_code, 200, revised.text)
-                self.assertIn("历史图片识别", fake_revision.await_args.args[0].job_description)
-                self.assertIn("第二张图片文字", fake_revision.await_args.args[0].job_description)
+                with patch("app.services.interview_library.extract_interview_document", side_effect=AssertionError("unexpected repeat OCR")):
+                    context = await client.get(f"{prefix}/projects/{image_project_id}/jd-context")
+                self.assertEqual(context.status_code, 200, context.text)
+                self.assertIn("历史图片识别", context.json()["job_description"])
+                self.assertIn("第二张图片文字", context.json()["job_description"])
                 with patch("app.services.interview_library.extract_interview_document", side_effect=BadRequestError(message="无法识别")):
                     failed = await client.post(prefix + "/projects/with-images", data={"company": "识别失败", "position": "岗位"}, files=[("files", ("jd.png", png_data, "image/png"))])
                 self.assertEqual(failed.status_code, 201)

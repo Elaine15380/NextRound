@@ -76,28 +76,3 @@ async def analyze_interview_answer(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="面试复盘暂时不可用，请检查模型配置或稍后重试。",
         ) from exc
-
-from app.agents.interview_revision import run_interview_revision
-from app.schemas.interview_review import (
-    InterviewAnswerRevisionCreate,
-    InterviewAnswerRevisionResponse,
-)
-
-
-@router.post("/revise", response_model=InterviewAnswerRevisionResponse)
-async def revise_interview_answer(
-    revision: InterviewAnswerRevisionCreate,
-    current_user: CurrentUser,
-    db: DBSession,
-    model: Annotated[Any, Depends(get_review_model)],
-) -> InterviewAnswerRevisionResponse:
-    """根据用户补充的事实与想法，生成回答修改稿。"""
-    try:
-        from app.services.interview_retrieval import retrieve_evidence
-        evidence = await retrieve_evidence(db, current_user.id, revision.interview_question, None)
-        return await run_interview_revision(revision, model, evidence)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="回答改写暂时不可用，请检查模型配置或稍后重试。",
-        ) from exc

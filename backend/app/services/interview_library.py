@@ -97,7 +97,7 @@ class InterviewLibraryService:
             await repo.create(self.db, InterviewProjectImage, user_id, {**image, "project_id": project_id, "extracted_text": extracted})
         return failed
 
-    async def get_effective_jd(self, user_id: UUID, project_id: UUID):
+    async def get_effective_jd(self, user_id: UUID, project_id: UUID, *, allow_empty: bool = False):
         project = await self.get_project(user_id, project_id)
         parts = [project.job_description.strip()] if project.job_description.strip() else []
         images = await self.list_project_images(user_id, project_id)
@@ -111,7 +111,7 @@ class InterviewLibraryService:
         text = "\n\n".join(parts)
         if len(text) > MAX_TEXT_CHARS:
             raise BadRequestError(message="JD 文字和图片识别结果超过 20000 字，请精简后重试。")
-        if not text.strip():
+        if not text.strip() and not allow_empty:
             raise BadRequestError(message="请先添加岗位描述或 JD 图片。")
         return text
 

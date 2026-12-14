@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/lib/ui-language";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -151,6 +151,11 @@ export default function InterviewPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [questionsReady, setQuestionsReady] = useState(false);
+  useLayoutEffect(() => {
+    if (view !== "questions" || !editingQuestion) return;
+    const main = outlineRef.current?.closest("main");
+    if (main) main.scrollTop = 0;
+  }, [view, editingQuestion, questionId]);
   useEffect(() => {
     if (view !== "questions") return;
     const outline = outlineRef.current;
@@ -284,7 +289,15 @@ export default function InterviewPage() {
       );
       setProjectId(params.get("project") || "");
       const restoredQuestion = params.get("question");
-      if (requested === "questions" && restoredQuestion) { setQuestionId(restoredQuestion); setEditingQuestion(true); }
+      const readingQuestion = params.get("read_question");
+      if (requested === "questions" && readingQuestion) {
+        setEditingQuestion(false);
+        setReadingQuestionId(readingQuestion);
+        setReadingTarget({ id: readingQuestion });
+      } else if (requested === "questions" && restoredQuestion) {
+        setQuestionId(restoredQuestion);
+        setEditingQuestion(true);
+      }
     }
     restoreLocation();
     window.addEventListener("popstate", restoreLocation);
@@ -831,7 +844,7 @@ export default function InterviewPage() {
                           setProjectId("");
                         }}>{tr("返回项目列表", "Back to interviews")}</button>
                       </div>
-                      <nav className="mt-5 flex gap-5 border-b border-border">
+                      <nav className="mt-5 flex gap-4 border-b border-border sm:gap-6">
                         {(
                           [
                             { id: "job", name: tr("面试记录", "Interview record") },
@@ -841,7 +854,9 @@ export default function InterviewPage() {
                         ).map((tab) => (
                           <button
                             key={tab.id}
-                            className={`border-b-2 pb-3 text-sm ${projectTab === tab.id ? "border-brand font-semibold text-foreground" : "border-transparent text-muted-foreground"}`}
+                            type="button"
+                            aria-current={projectTab === tab.id ? "true" : undefined}
+                            className={`border-b-2 pb-3 text-left text-base leading-tight transition-colors sm:text-lg ${projectTab === tab.id ? "border-current font-bold text-foreground" : "border-transparent font-medium text-muted-foreground hover:text-foreground"}`}
                             onClick={() => { if (tab.id !== projectTab && (recordDirty || jdDirty) && !window.confirm(tr("面试记录或岗位描述有未保存的修改，确定离开吗？", "The interview record or job description has unsaved changes. Leave anyway?"))) return; setRecordDirty(false); setJdDirty(false); setProjectTab(tab.id); }}
                           >
                             {tab.name}
@@ -1026,7 +1041,7 @@ export default function InterviewPage() {
                       <>
                         <div className="mx-auto max-w-4xl space-y-6">
                           <section className="space-y-3">
-                            <div className="flex items-start gap-2"><button type="button" aria-label={tr("返回阅读视图", "Back to reading view")} title={tr("返回阅读视图", "Back to reading view")} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => showDocument()}><ArrowLeft size={18} aria-hidden="true" /></button><div className="min-w-0 flex-1">{editingTitle ? <div className="space-y-2"><AnswerEditor label={tr("问题标题", "Question title")} value={questionTitle} onChange={setQuestionTitle} /><div className="flex gap-2"><button className={primary} disabled={busy || !questionTitle.trim() || questionTitle.length > 5000} onClick={() => void run(async () => { const updated = await apiClient.patch<Question>(`/interview/questions/${question.id}`, { content: questionTitle.trim() }); setQuestions((items) => items.map((item) => item.id === updated.id ? updated : item)); setEditingTitle(false); }, tr("问题已更新。", "Question updated."))}>{tr("保存问题", "Save question")}</button><button className={secondary} disabled={busy} onClick={() => setEditingTitle(false)}>{tr("取消", "Cancel")}</button></div></div> : <div className="flex items-start justify-between gap-3"><div role="heading" aria-level={2} className="whitespace-pre-wrap text-xl font-semibold leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"><ReactMarkdown remarkPlugins={[remarkGfm]}>{question.content}</ReactMarkdown></div><button type="button" aria-label={tr("编辑问题", "Edit question")} title={tr("编辑问题", "Edit question")} className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setQuestionTitle(question.content); setEditingTitle(true); }}><Pencil size={17} aria-hidden="true" /></button></div>}</div></div>
+                            <div className="flex items-start gap-2"><button type="button" aria-label={tr("返回阅读视图", "Back to reading view")} title={tr("返回阅读视图", "Back to reading view")} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => showDocument()}><ArrowLeft size={18} aria-hidden="true" /></button><div className="min-w-0 flex-1">{editingTitle ? <div className="space-y-2"><AnswerEditor label={tr("问题标题", "Question title")} value={questionTitle} onChange={setQuestionTitle} /><div className="flex gap-2"><button className={primary} disabled={busy || !questionTitle.trim() || questionTitle.length > 5000} onClick={() => void run(async () => { const updated = await apiClient.patch<Question>(`/interview/questions/${question.id}`, { content: questionTitle.trim() }); setQuestions((items) => items.map((item) => item.id === updated.id ? updated : item)); setEditingTitle(false); }, tr("问题已更新。", "Question updated."))}>{tr("保存问题", "Save question")}</button><button className={secondary} disabled={busy} onClick={() => setEditingTitle(false)}>{tr("取消", "Cancel")}</button></div></div> : <div className="flex items-start justify-between gap-3"><div role="heading" aria-level={2} className="nextround-rich-text whitespace-pre-wrap text-xl font-semibold leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"><ReactMarkdown remarkPlugins={[remarkGfm]}>{question.content}</ReactMarkdown></div><button type="button" aria-label={tr("编辑问题", "Edit question")} title={tr("编辑问题", "Edit question")} className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setQuestionTitle(question.content); setEditingTitle(true); }}><Pencil size={17} aria-hidden="true" /></button></div>}</div></div>
                             <div className="flex flex-wrap items-center gap-2" aria-label={tr("问题标签", "Question tags")}>
                               {(question.tags || []).map((tag) => <span key={tag} className={questionTagStyle}><span className="break-all">#{tag}</span>{managingTags && <button type="button" className="ml-0.5 text-muted-foreground hover:text-foreground" aria-label={`移除标签 ${tag}`} disabled={busy} onClick={() => void updateQuestionTags(question, (question.tags || []).filter((value) => value !== tag))}>×</button>}</span>)}
                               {managingTags && <div className="relative flex items-center gap-1" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setTagSuggestionsOpen(false); }}>

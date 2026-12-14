@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from app.api.deps import CurrentUser, DBSession
 from app.api.routes.v1.interview_review import get_review_model
 from app.core.exceptions import AppException
-from app.schemas.interview_session import ConfirmedPairToLibrary, ConfirmPairs, SessionCreate, SessionRead, SessionHistoryRead
+from app.schemas.interview_session import ConfirmedPairToLibrary, ConfirmPairs, PairQuestionLinkUpdate, PairQuestionMatches, SessionCreate, SessionRead, SessionHistoryRead
 from app.services.interview_session import InterviewSessionService
 from app.services.interview_document import MAX_DOCUMENT_BYTES, extract_interview_document
 
@@ -119,3 +119,13 @@ async def review_full_session(session_id: UUID, user: CurrentUser, db: DBSession
 @router.post("/{session_id}/save-pair", response_model=LibraryResult, status_code=201)
 async def save_pair(session_id: UUID, data: ConfirmedPairToLibrary, user: CurrentUser, db: DBSession):
     return await InterviewSessionService(db).save_pair(user.id, session_id, data)
+
+
+@router.get("/{session_id}/question-links", response_model=PairQuestionMatches)
+async def question_matches(session_id: UUID, user: CurrentUser, db: DBSession):
+    return await InterviewSessionService(db).question_matches(user.id, session_id)
+
+
+@router.put("/{session_id}/question-links", response_model=SessionRead)
+async def update_question_link(session_id: UUID, data: PairQuestionLinkUpdate, user: CurrentUser, db: DBSession):
+    return await InterviewSessionService(db).update_question_link(user.id, session_id, data)

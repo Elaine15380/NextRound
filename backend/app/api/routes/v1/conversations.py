@@ -199,6 +199,7 @@ async def list_messages(
         limit=limit,
         include_tool_calls=True,
         user_id=uid,
+        reference_user_id=current_user.id,
     )
     return MessageList(items=items, total=total)  # ty: ignore[invalid-argument-type]
 

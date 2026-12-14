@@ -1,9 +1,5 @@
-# Optional local search service. Use together with docker-compose.dev.yml.
+# Optional local search service. Use with docker-compose.yml or docker-compose.dev.yml.
 services:
-  app:
-    environment:
-      INTERVIEW_SEARCH_URL: http://interview-search:8080/search
-
   interview-search:
     image: searxng/searxng:latest
     container_name: job_agent_interview_search

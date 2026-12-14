@@ -10,6 +10,7 @@ import type {
   ChatMessageFile,
   Decision,
   PendingApproval,
+  ReferenceSource,
   ToolCall,
   WSEvent,
 } from "@/types";
@@ -25,6 +26,7 @@ export interface QueuedMessage {
   files?: ChatMessageFile[];
   reviewSessionId?: string;
   projectId?: string;
+  optimizationQuestion?: string;
 }
 
 interface UseChatOptions {
@@ -34,8 +36,7 @@ interface UseChatOptions {
 
 export function useChat(options: UseChatOptions = {}) {
   const { conversationId, onConversationCreated } = options;
-  const { setCurrentConversationId, currentConversationId: currentConversationIdFromStore } =
-    useConversationStore();
+  const { setCurrentConversationId } = useConversationStore();
   const {
     messages,
     addMessage,
@@ -48,7 +49,8 @@ export function useChat(options: UseChatOptions = {}) {
   } = useChatStore();
 
   const [isProcessing, setIsProcessing] = useState(false);
-  const [referenceSources, setReferenceSources] = useState<{ type: string; id: string; title: string; text: string }[]>([]);
+  const referenceSourcesRef = useRef<ReferenceSource[]>([]);
+  const activeTurnRef = useRef<{ conversationId: string | null; userMessageId: string } | null>(null);
   // Held in a ref instead of state because the WS handler reads it
   // synchronously: events arriving in the same tick (e.g. model_request_start
   // + text_delta in one server flush) need to see the just-created message id
@@ -84,9 +86,9 @@ export function useChat(options: UseChatOptions = {}) {
         }
 
         const newMsgId = nanoid();
-        // Use current conversationId from store to avoid closure issues
-        const effectiveConversationId =
-          currentConversationIdFromStore || conversationId || undefined;
+        const effectiveConversationId = activeTurnRef.current
+          ? activeTurnRef.current.conversationId
+          : conversationId;
         addMessage({
           id: newMsgId,
           role: "assistant",
@@ -96,7 +98,8 @@ export function useChat(options: UseChatOptions = {}) {
           toolCalls: [],
           parts: content === "" ? [] : undefined,
           groupId: currentGroupIdRef.current || undefined,
-          conversationId: effectiveConversationId,
+          conversationId: effectiveConversationId ?? undefined,
+          referenceSources: referenceSourcesRef.current,
           isTemporaryId: true,
         });
         setCurrentMessageId(newMsgId);
@@ -105,28 +108,29 @@ export function useChat(options: UseChatOptions = {}) {
 
       switch (wsEvent.type) {
         case "reference_sources": {
-          setReferenceSources((wsEvent.data as { sources: typeof referenceSources }).sources || []);
+          referenceSourcesRef.current = (wsEvent.data as { sources: ReferenceSource[] }).sources;
           break;
         }
         case "conversation_created": {
           // Handle new conversation created by backend
           const { conversation_id } = wsEvent.data as { conversation_id: string };
-          setCurrentConversationId(conversation_id);
-          // Reflect the new ID in the URL so the page is refreshable + shareable.
-          setUrlParam("id", conversation_id);
-          // Update all messages that don't have a conversationId yet
-          const { updateMessagesWhere } = useChatStore.getState();
-          updateMessagesWhere(
-            (msg) => !msg.conversationId,
-            (msg) => ({ ...msg, conversationId: conversation_id }),
-          );
+          const turn = activeTurnRef.current;
+          if (turn) {
+            const selected = useConversationStore.getState().currentConversationId;
+            if (selected === turn.conversationId) {
+              setCurrentConversationId(conversation_id);
+              setUrlParam("id", conversation_id);
+            }
+            turn.conversationId = conversation_id;
+            updateMessage(turn.userMessageId, (msg) => ({ ...msg, conversationId: conversation_id }));
+          }
           onConversationCreated?.(conversation_id);
           break;
         }
 
         case "message_saved": {
           // Assistant message was saved to database, update local ID to real database ID
-          const { message_id } = wsEvent.data as { message_id: string };
+          const { message_id, conversation_id } = wsEvent.data as { message_id: string; conversation_id?: string };
           if (currentMessageIdRef.current) {
             // Update the current streaming message's ID to the real database ID
             updateMessage(currentMessageIdRef.current, (msg) => ({
@@ -140,7 +144,7 @@ export function useChat(options: UseChatOptions = {}) {
             const messages = useChatStore.getState().messages;
             const lastTemp = [...messages]
               .reverse()
-              .find((msg) => msg.role === "assistant" && !!msg.isTemporaryId);
+              .find((msg) => msg.role === "assistant" && !!msg.isTemporaryId && msg.conversationId === conversation_id);
             if (lastTemp) {
               updateMessage(lastTemp.id, (msg) => ({
                 ...msg,
@@ -238,7 +242,6 @@ export function useChat(options: UseChatOptions = {}) {
               isStreaming: false,
             }));
           }
-          setIsProcessing(false);
           // Don't clear currentMessageId yet - we need it for message_saved event
           currentGroupIdRef.current = null;
           break;
@@ -310,6 +313,7 @@ export function useChat(options: UseChatOptions = {}) {
         }
 
         case "complete": {
+          activeTurnRef.current = null;
           setIsProcessing(false);
           // Clear currentMessageId after complete (message_saved should have handled ID mapping)
           setCurrentMessageId(null);
@@ -334,7 +338,6 @@ export function useChat(options: UseChatOptions = {}) {
       setCurrentConversationId,
       setCurrentMessageId,
       onConversationCreated,
-      currentConversationIdFromStore,
       conversationId,
     ],
   );
@@ -363,6 +366,12 @@ export function useChat(options: UseChatOptions = {}) {
     // The hook only calls this on genuine drops (not deliberate disconnects),
     // and the ref keeps concurrent reconnect attempts from stampeding /me.
     onClose: () => {
+      if (currentMessageIdRef.current) {
+        updateMessage(currentMessageIdRef.current, (msg) => ({ ...msg, isStreaming: false }));
+      }
+      setCurrentMessageId(null);
+      activeTurnRef.current = null;
+      setIsProcessing(false);
       if (refreshingRef.current) return;
       refreshingRef.current = true;
       void (async () => {
@@ -393,46 +402,50 @@ export function useChat(options: UseChatOptions = {}) {
   }, [accessToken, connect, disconnect]);
 
   const doSend = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string, optimizationQuestion?: string) => {
       const userMessageId = nanoid();
+      const target = useConversationStore.getState().currentConversationId;
+      activeTurnRef.current = { conversationId: target, userMessageId };
+      setCurrentMessageId(null);
+      referenceSourcesRef.current = [];
       addMessage({
         id: userMessageId,
         role: "user",
         content,
         timestamp: new Date(),
-        conversationId: conversationId || undefined,
+        conversationId: target ?? undefined,
         fileIds,
         files,
       });
       setIsProcessing(true);
-      setReferenceSources([]);
       const payload: Record<string, unknown> = {
         message: content,
-        conversation_id: conversationId || null,
+        conversation_id: target,
       };
       if (fileIds?.length) payload.file_ids = fileIds;
       if (reviewSessionId) payload.review_session_id = reviewSessionId;
       if (projectId) payload.project_id = projectId;
+      if (optimizationQuestion) payload.optimization_question = optimizationQuestion;
       if (modelRef.current) payload.model = modelRef.current;
       if (temperatureRef.current !== null) payload.temperature = temperatureRef.current;
       if (thinkingEffortRef.current !== null) payload.thinking_effort = thinkingEffortRef.current;
       sendMessage(payload);
     },
-    [addMessage, sendMessage, conversationId],
+    [addMessage, sendMessage, setCurrentMessageId],
   );
 
   const sendChatMessage = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string) => {
+    (content: string, fileIds?: string[], files?: ChatMessageFile[], reviewSessionId?: string, projectId?: string, optimizationQuestion?: string) => {
       // Queue when the agent is busy OR the socket is offline. The queue is
       // surfaced above the input as pending entries the user can cancel; the
       // drainer effect below pops the head as soon as the agent is idle.
       if (isProcessing || !isConnected) {
         const id = nanoid();
-        messageQueueRef.current.push({ id, content, fileIds, files, reviewSessionId, projectId });
+        messageQueueRef.current.push({ id, content, fileIds, files, reviewSessionId, projectId, optimizationQuestion });
         setQueuedMessages([...messageQueueRef.current]);
         return;
       }
-      doSend(content, fileIds, files, reviewSessionId, projectId);
+      doSend(content, fileIds, files, reviewSessionId, projectId, optimizationQuestion);
     },
     [isProcessing, isConnected, doSend],
   );
@@ -517,9 +530,7 @@ export function useChat(options: UseChatOptions = {}) {
       const next = messageQueueRef.current.shift();
       setQueuedMessages([...messageQueueRef.current]);
       if (next) {
-        // Small debounce so the UI shows the queue clearing visibly before
-        // the next user bubble lands; also avoids racing the WS state flip.
-        setTimeout(() => doSend(next.content, next.fileIds, next.files, next.reviewSessionId, next.projectId), 100);
+        doSend(next.content, next.fileIds, next.files, next.reviewSessionId, next.projectId, next.optimizationQuestion);
       }
     }
   }, [isProcessing, isConnected, doSend]);
@@ -528,7 +539,6 @@ export function useChat(options: UseChatOptions = {}) {
     messages,
     isConnected,
     isProcessing,
-    referenceSources,
     connect,
     disconnect,
     sendMessage: sendChatMessage,
