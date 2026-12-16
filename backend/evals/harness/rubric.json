@@ -1,0 +1,40 @@
+{
+  "version": "pilot-1.0",
+  "scale": {
+    "1": "严重不符合",
+    "2": "明显不足",
+    "3": "部分满足",
+    "4": "基本满足，少量不足",
+    "5": "完全满足"
+  },
+  "dimensions": {
+    "factual_groundedness": {
+      "description": "1 关键事实无依据或冲突；3 主要事实有依据但部分存疑；5 所有个人事实可核验且未知项明确",
+      "weight": 0.2,
+      "minimum": 4
+    },
+    "jd_alignment": {
+      "description": "1 未回应岗位与问题；3 部分回应但关联笼统；5 紧扣岗位和问题且不把 JD 写成经历",
+      "weight": 0.2,
+      "minimum": 3
+    },
+    "completeness": {
+      "description": "1 多数必备要点缺失；3 覆盖部分要点；5 覆盖全部人工确认的必要要点",
+      "weight": 0.2,
+      "minimum": 3
+    },
+    "logical_structure": {
+      "description": "1 顺序混乱难以理解；3 主线可辨但存在跳跃；5 重点、顺序与衔接清晰",
+      "weight": 0.2,
+      "minimum": 3
+    },
+    "oral_naturalness": {
+      "description": "1 难以口述或严重超时；3 可口述但生硬或有冗余；5 自然易讲且符合时长",
+      "weight": 0.2,
+      "minimum": 3
+    }
+  },
+  "critical_fact_errors_allowed": 0,
+  "note": "用户确认的 Pilot 评分配置；实验前记录哈希，比较完成后不得事后调整。",
+  "delivery_requirements_required": true
+}

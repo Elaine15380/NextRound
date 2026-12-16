@@ -77,12 +77,29 @@ async def collect_evidence(
 async def retrieve_evidence(
     db, user_id: UUID, query: str, project_id: UUID | None, *,
     pinned_resume_id: UUID | None = None, use_linked_resume: bool = True, include_jd: bool = True,
+    exclude_question: str | None = None,
 ):
     candidates = await collect_evidence(
         db, user_id, project_id, pinned_resume_id=pinned_resume_id,
         use_linked_resume=use_linked_resume, include_jd=include_jd,
     )
+    if exclude_question:
+        candidates = [item for item in candidates if not (item["type"] == "question" and item["text"].strip() == exclude_question.strip())]
     if os.environ.get("NEXTROUND_VECTOR_SEARCH", "").lower() == "true":
         from app.services.vector_retrieval import rank_vectors
         return await rank_vectors(db, user_id, query, candidates, reconcile=project_id is None)
     return rank_evidence(query, candidates)
+
+
+async def retrieve_project_evidence(db, user_id: UUID, query: str, project_id: UUID | None, *, pinned_resume_id: UUID | None = None):
+    """Expand ranked project materials only from the freshly authorized candidate set."""
+    from app.services.interview_evidence_assembly import assemble_project_evidence
+    candidates = await collect_evidence(db, user_id, project_id, pinned_resume_id=pinned_resume_id, use_linked_resume=False, include_jd=False)
+    # Limit candidates before ranking: answers and review notes are not project sources.
+    materials = [item for item in candidates if item['type'] == 'material']
+    if os.environ.get('NEXTROUND_VECTOR_SEARCH', '').lower() == 'true':
+        from app.services.vector_retrieval import rank_vectors
+        ranked = await rank_vectors(db, user_id, query, materials, limit=30, per_source=30, include_score=True)
+    else:
+        ranked = rank_evidence(query, materials, limit=30, per_source=30, include_score=True)
+    return assemble_project_evidence(ranked, materials)

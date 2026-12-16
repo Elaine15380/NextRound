@@ -1,0 +1,97 @@
+name: nextround-evaluation
+services:
+  db:
+    image: postgres:16-alpine
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: nextround_eval
+      POSTGRES_USER: eval_admin
+      POSTGRES_PASSWORD: ${EVAL_ADMIN_PASSWORD:?missing}
+      EVAL_APP_PASSWORD: ${EVAL_APP_PASSWORD:?missing}
+    volumes:
+      - eval_postgres:/var/lib/postgresql/data
+      - ./init-eval-db.sh:/docker-entrypoint-initdb.d/10-eval-app.sh:ro
+    networks: [evaluation]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eval_admin -d nextround_eval"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: valkey/valkey:9-alpine
+    mem_limit: 128m
+    networks: [evaluation]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    image: job_agent_backend:dev
+    mem_limit: 768m
+    environment:
+      ENVIRONMENT: local
+      DEBUG: "false"
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextround_eval
+      POSTGRES_USER: eval_app
+      POSTGRES_PASSWORD: ${EVAL_APP_PASSWORD:?missing}
+      REDIS_HOST: redis
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      SECRET_KEY: ${EVAL_SECRET_KEY:?missing}
+      API_KEY: ${EVAL_API_KEY:?missing}
+      FRONTEND_URL: http://localhost:3100
+      CORS_ORIGINS: '["http://localhost:3100"]'
+      NEXTROUND_VECTOR_SEARCH: "true"
+      PYTHONPATH: /opt/nextround/rag/python
+      NEXTROUND_EMBEDDING_PATH: /opt/nextround/rag/model
+      NEXTROUND_HNSW_DIR: /app/eval-index
+      OPENAI_API_KEY: ""
+      DEEPSEEK_API_KEY: ""
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws", "websockets-sansio"]
+    ports: ["127.0.0.1:8100:8000"]
+    volumes:
+      - ../../../backend/app:/app/app:ro
+      - ../../../backend/alembic:/app/alembic:ro
+      - ../../../backend/alembic.ini:/app/alembic.ini:ro
+      - ../private/runtime/media:/app/media
+      - ../private/runtime/index:/app/eval-index
+      - ../../../.local-tools/rag/model:/opt/nextround/rag/model:ro
+      - ../../../.local-tools/rag/python:/opt/nextround/rag/python:ro
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [evaluation, access]
+  frontend:
+    image: job-agent-frontend-dev:local
+    mem_limit: 1024m
+    working_dir: /app
+    command: ["bun", "run", "dev", "--hostname", "0.0.0.0"]
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      BACKEND_URL: http://app:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8100
+      NEXT_PUBLIC_WS_URL: ws://localhost:8100
+      NEXT_PUBLIC_SITE_URL: http://localhost:3100
+      NEXT_PUBLIC_RAG_ENABLED: "false"
+      WATCHPACK_POLLING: "true"
+      WATCHPACK_POLLING_INTERVAL: "1500"
+    ports: ["127.0.0.1:3100:3000"]
+    volumes:
+      - ../../../frontend/src:/app/src:ro
+      - ../../../frontend/messages:/app/messages:ro
+      - ../../../frontend/public:/app/public:ro
+      - ../../../frontend/next.config.ts:/app/next.config.ts:ro
+      - ../../../frontend/tsconfig.json:/app/tsconfig.json:ro
+      - ../../../frontend/postcss.config.mjs:/app/postcss.config.mjs:ro
+      - ../../../frontend/instrumentation.ts:/app/instrumentation.ts:ro
+    depends_on: [app]
+    networks: [evaluation, access]
+networks:
+  evaluation:
+    internal: true
+  access: {}
+volumes:
+  eval_postgres:

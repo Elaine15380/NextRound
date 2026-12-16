@@ -52,8 +52,10 @@ class LangGraphAssistant:
         temperature: float | None = None,
         system_prompt: str | None = None,
         thinking_effort: str | None = None,
+        max_tokens: int | None = None,
     ):
         self.model_name = model_name or settings.AI_MODEL
+        self.max_tokens = max_tokens
         self.temperature = temperature or settings.AI_TEMPERATURE
         # Extended-thinking effort for reasoning-capable models (Claude
         # extended thinking, OpenAI o-series). ``None`` keeps the model in
@@ -90,7 +92,7 @@ class LangGraphAssistant:
                 base_url="https://api.deepseek.com",
                 timeout=60,
                 max_retries=0,
-                extra_body={"thinking": {"type": "disabled"}},
+                extra_body={"thinking": {"type": "disabled"}, **({"max_tokens": self.max_tokens} if self.max_tokens is not None else {})},
             )
         else:
             model = ChatOpenAI(
@@ -243,8 +245,10 @@ class LangGraphAssistant:
 def get_agent(
     model_name: str | None = None,
     thinking_effort: str | None = None,
+    system_prompt: str | None = None,
+    max_tokens: int | None = None,
 ) -> LangGraphAssistant:
-    return LangGraphAssistant(model_name=model_name, thinking_effort=thinking_effort)
+    return LangGraphAssistant(model_name=model_name, thinking_effort=thinking_effort, system_prompt=system_prompt, max_tokens=max_tokens)
 
 
 async def run_agent(

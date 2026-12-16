@@ -1,6 +1,7 @@
 """Resolve the durable interview scope before retrieving chat references."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -10,14 +11,80 @@ from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundErr
 from app.db.models.conversation import Conversation
 from app.db.session import get_db_context
 from app.services.interview_library import InterviewLibraryService
-from app.services.interview_retrieval import retrieve_evidence
+from app.services.interview_retrieval import retrieve_evidence, retrieve_project_evidence
 from app.services.interview_session import InterviewSessionService
+from app.agents.interview_optimization_prompts import P1_SYSTEM, P1_STAR_TASK
+from app.services.evidence_ranking import terms
+
+
+def optimization_query(question: str, message: str) -> str:
+    """Include the supplied answer as retrieval context, without changing the prompt."""
+    marker = message.find("\n{")
+    if marker < 0:
+        return question
+    try:
+        data, _ = json.JSONDecoder().raw_decode(message[marker + 1:])
+    except (ValueError, TypeError):
+        return question
+    if not isinstance(data, dict) or data.get("问题") != question or not isinstance(data.get("回答"), str):
+        return question
+    return question + "\n" + data["回答"][:700]
+
+
+def followup_query(message: str, history: list[dict[str, str]]) -> str:
+    """Use only prior user-provided context for clearly referential follow-ups."""
+    if re.search(r"换(?:个|一个|成)?(?:话题|项目|问题)|(?:现在|接下来|转而)(?:聊|说|讨论|介绍)", message):
+        return message
+    if not re.search(r"这个|这段|这份|上面|上述|刚才|此前|之前|继续|改成|改为|润色|口述版|口语化|再(?:改|写|优化|简化)", message):
+        return message
+    for item in reversed(history):
+        if item.get("role") != "user" or not isinstance(item.get("content"), str):
+            continue
+        previous = item["content"]
+        if len(previous) < 50 and re.search(r"这个|这段|上面|刚才|继续|改成|改为|口述版|再(?:改|写|优化)", previous):
+            continue
+        marker = previous.find("\n{")
+        if marker >= 0:
+            try:
+                data, _ = json.JSONDecoder().raw_decode(previous[marker + 1:])
+                if isinstance(data, dict) and isinstance(data.get("问题"), str) and isinstance(data.get("回答"), str):
+                    previous = optimization_query(data["问题"], previous)
+            except (ValueError, TypeError):
+                pass
+        return message[:250] + "\n" + previous[:700]
+    return message
+
+
+def project_task_anchor(question: str | None, message: str, history: list[dict[str, str]]) -> tuple[str, str] | None:
+    """Recover only a real optimization input from user-authored conversation history."""
+    values = [message] if question else [x.get('content', '') for x in reversed(history) if x.get('role') == 'user']
+    switched = None
+    for value in values:
+        if isinstance(value, str) and switched is None and re.search(r'换(?:个|一个|成)?(?:话题|项目|问题)|(?:切换|转到|转为).{0,8}(?:项目|经历)', value):
+            switched = value
+        if not isinstance(value, str) or not value.startswith('请帮我优化下面的面试回答'):
+            continue
+        marker = value.find('\n{')
+        if marker < 0:
+            continue
+        try:
+            data, _ = json.JSONDecoder().raw_decode(value[marker + 1:])
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        q, answer = data.get('问题'), data.get('回答')
+        if isinstance(q, str) and isinstance(answer, str) and re.search(r'项目|project', q, re.I) and re.search(r'介绍|经历|讲|说明|describe|introduce', q, re.I):
+            return (switched, '') if switched else (q, answer)
+    return None
 
 
 @dataclass
 class ChatInput:
     prompt: str
     sources: list[dict[str, str]] = field(default_factory=list)
+    system_prompt: str | None = None
+    max_tokens: int | None = None
 
 
 async def build_chat_input(
@@ -28,9 +95,23 @@ async def build_chat_input(
     project_id: UUID | None,
     review_session_id: UUID | None,
     optimization_question: str | None,
+    history: list[dict[str, str]] | None = None,
 ) -> ChatInput:
     result = ChatInput(prompt=message)
-    query = optimization_question or message
+    anchor = project_task_anchor(optimization_question, message, history or []) if not review_session_id else None
+    if anchor and not optimization_question:
+        contextual = re.search(r'这|那|此前|之前|上面|再|继续|改|展开|补充|原因|细节|精简|压缩|口语|口述|自然|时长|分钟|换|切换|对比|比较', message)
+        if not contextual and len(terms(message) & terms(anchor[0] + anchor[1][:700])) < 2:
+            anchor = None
+    if anchor:
+        result.system_prompt = P1_SYSTEM
+        result.max_tokens = 4096
+    query = optimization_query(optimization_question, message) if optimization_question else followup_query(message, history or [])
+    if anchor and not optimization_question:
+        if re.search(r'换(?:个|一个|成)?(?:话题|项目|问题)|(?:切换|转到|转为).{0,8}(?:项目|经历)', message):
+            query = message
+        else:
+            query = message[:250] + '\n' + anchor[0] + '\n' + anchor[1][:700]
     async with get_db_context() as db:
         conversation = (await db.execute(
             select(Conversation).where(Conversation.id == conversation_id).with_for_update()
@@ -87,11 +168,16 @@ async def build_chat_input(
 
         if query.strip():
             pinned_resume_id = UUID(scope["resume_id"]) if scope and scope["resume_id"] else None
-            evidence = await retrieve_evidence(
-                db, user_id, query[:1000], project_id,
-                pinned_resume_id=pinned_resume_id, use_linked_resume=False,
-                include_jd=jd is None,
-            )
+            if anchor:
+                widen = bool(re.search(r'换(?:个|一个|成)?(?:话题|项目|问题)|(?:切换|转到|转为).{0,8}(?:项目|经历)|(?:比较|对比).{0,12}(?:项目|经历)', message + '\n' + anchor[0]))
+                evidence = await retrieve_project_evidence(db, user_id, query[:1000], None if widen else project_id, pinned_resume_id=None if widen else pinned_resume_id)
+            else:
+                evidence = await retrieve_evidence(
+                    db, user_id, query[:1000], project_id,
+                    pinned_resume_id=pinned_resume_id, use_linked_resume=False,
+                    include_jd=jd is None,
+                    exclude_question=optimization_question,
+                )
             result.sources.extend(evidence)
             if evidence:
                 result.prompt += (
@@ -100,4 +186,6 @@ async def build_chat_input(
                     "信息不足时应询问，并说明引用的资料名称。\n"
                     + json.dumps(evidence, ensure_ascii=False)
                 )
+        if anchor:
+            result.prompt += '\n\n' + P1_STAR_TASK
     return result

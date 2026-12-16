@@ -1,0 +1,30 @@
+{
+  "case_id": "SYN-OPT-001",
+  "task_type": "answer_optimization",
+  "difficulty": "pilot",
+  "split": "development",
+  "pilot": true,
+  "initial_state": {
+    "scenario": "warm_start",
+    "existing_answer_for_question": true,
+    "fixture_version": "synthetic-v1",
+    "conversation": "new"
+  },
+  "input": {
+    "jd": "【合成】岗位需要协调项目沟通。",
+    "resume": "【合成】候选人参与过项目沟通。",
+    "project_materials": ["【合成】候选人整理会议纪要。"],
+    "interview_question": "请介绍你在项目沟通中做过什么。",
+    "original_answer": "【合成】我参与项目沟通并整理了会议纪要。",
+    "output_requirements": {"language": "zh-CN", "format": "口述", "target_duration_seconds": 45}
+  },
+  "evaluation": {
+    "ground_truth": {
+      "confirmed_facts": [{"id": "F1", "fact": "候选人整理会议纪要", "evidence": "合成项目素材"}],
+      "unknowns": ["沟通频率", "业务成效"],
+      "forbidden_claims": ["虚构量化成果"]
+    },
+    "quality_metrics": ["factual_groundedness", "intent_preservation", "jd_alignment", "logical_completeness", "oral_naturalness"],
+    "acceptance_criteria": {"severe_factual_error": "fail", "each_metric_minimum": 2, "insufficient_evidence": "needs_information"}
+  }
+}

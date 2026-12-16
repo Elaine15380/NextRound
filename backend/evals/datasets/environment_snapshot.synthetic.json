@@ -1,0 +1,9 @@
+{
+  "kind": "synthetic",
+  "snapshot_id": "synthetic-restore-v1",
+  "project": {"company": "合成公司", "position": "合成岗位", "job_description": "合成岗位职责"},
+  "resume": {"title": "合成简历", "content": "合成简历内容"},
+  "material": {"title": "合成资料", "content": "合成项目资料内容"},
+  "question": {"content": "合成问题"},
+  "answer": {"title": "基础版", "content": "合成原始回答"}
+}

@@ -5,6 +5,12 @@ from app.services.evidence_ranking import rank_evidence
 
 
 class EvidenceRankingTest(unittest.TestCase):
+    def test_title_matches_help_relevant_material(self):
+        sources = [
+            {"type": "material", "id": "1", "title": "库存盘点项目", "text": "流程整合减少人工操作与执行风险。"},
+            {"type": "material", "id": "2", "title": "其他资料", "text": "介绍一个项目经历用于面试。"},
+        ]
+        self.assertEqual(rank_evidence("库存盘点项目经历", sources)[0]["id"], "1")
     def test_relevant_passages_are_ranked_and_labeled(self):
         sources = [
             {"type": "material", "id": "1", "title": "项目资料", "text": "负责流量治理策略，分析搜索流量质量。"},

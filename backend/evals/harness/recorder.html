@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NextRound 评测记录</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;background:#f4f5f3;color:#17221c;max-width:920px;margin:32px auto;padding:0 20px}main,section{background:white;border:1px solid #dce1dc;border-radius:12px;padding:20px;margin:14px 0}h1,h2{margin:0 0 10px}label{display:block;font-weight:600;margin:12px 0 4px}input,select,textarea{box-sizing:border-box;width:100%;padding:10px;border:1px solid #bcc8c0;border-radius:7px;font:inherit}textarea{min-height:130px}button{padding:10px 16px;border:1px solid #728778;border-radius:7px;background:white;cursor:pointer;margin:4px}button:disabled{opacity:.4;cursor:default}.primary{background:#1c5037;color:white}.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:180px}.hint{color:#53655a;font-size:14px}output{font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>面试回答优化 · 实验记录</h1>
+<p class="hint">计时按“人工操作 / 模型等待 / 休息”手动切换。页面会在当前标签页暂存记录以便刷新后恢复。导出的文件含个人回答，请保存到私有评测目录。</p>
+<div class="row"><div><label for="caseId">用例 ID</label><input id="caseId" list="cases" placeholder="选择或输入用例 ID"><datalist id="cases"><option value="PILOT-OPT-001-V2"><option value="SYN-OPT-001"></datalist></div><div><label for="arm">实验组</label><select id="arm"><option value="A">A · 人工整理与通用模型</option><option value="B">B · NextRound</option></select></div></div>
+<div class="row"><div><label for="model">模型及版本</label><input id="model"></div><div><label for="rounds">交互轮数</label><input id="rounds" type="number" min="0" step="1" value="0"></div></div>
+<button id="start" class="primary">开始任务</button><button id="active" disabled>人工操作</button><button id="edit" disabled>编辑回答</button><button id="waiting" disabled>模型等待</button><button id="pause" disabled>休息</button><button id="finish" disabled>完成并确认</button><button id="fail" disabled>记录失败并结束</button>
+<p>当前状态：<output id="status">尚未开始</output>　已用时：<output id="elapsed">0 秒</output></p>
+<section><h2>AI 首稿</h2><p class="hint">完整首稿出现后立即点击“记录首稿完成”，然后粘贴原文。</p><button id="first" disabled>记录首稿完成</button><label for="firstText">AI 首稿原文</label><textarea id="firstText"></textarea></section>
+<section><h2>最终确认稿</h2><label for="finalText">人工确认后的回答</label><textarea id="finalText"></textarea><label for="notes">异常、暂停或配置差异</label><textarea id="notes"></textarea></section>
+<button id="download" disabled class="primary">导出 JSON</button><button id="reset">新建记录</button>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const state = {started_at:null, first_draft_at:null, ended_at:null, outcome:null, current:null, intervals:[]};
+  const storageKey = 'nextround-evaluation-recorder-v1';
+  const fieldIds = ['caseId','arm','model','rounds','firstText','finalText','notes'];
+  function save() {
+    try { sessionStorage.setItem(storageKey, JSON.stringify({state, fields:Object.fromEntries(fieldIds.map(id=>[id,$(id).value]))})); }
+    catch { $('status').textContent='暂存失败，请及时导出'; }
+  }
+  function setButtons() {
+    const running=Boolean(state.started_at&&!state.ended_at), ended=Boolean(state.ended_at);
+    $('start').disabled=Boolean(state.started_at); $('caseId').disabled=Boolean(state.started_at); $('arm').disabled=Boolean(state.started_at);
+    for(const id of ['active','edit','waiting','pause','finish','fail']) $(id).disabled=!running;
+    $('first').disabled=!running||Boolean(state.first_draft_at); $('download').disabled=!ended;
+  }
+  const stamp = () => new Date().toISOString();
+  function transition(kind) {
+    const now = stamp();
+    if (state.current) state.intervals.push({...state.current, end:now});
+    state.current = kind ? {kind, start:now} : null;
+    $("status").textContent = ({active:"人工操作",edit:"编辑回答",waiting:"模型等待",pause:"休息"})[kind] || "已结束";
+    save();
+  }
+  $("start").onclick = () => {
+    if (!$('caseId').value.trim()) return alert('请填写用例 ID');
+    state.started_at=stamp(); transition('active'); $('start').disabled=true;
+    for (const id of ['active','edit','waiting','pause','finish','fail','first']) $(id).disabled=false;
+    $('caseId').disabled=true; $('arm').disabled=true; save();
+  };
+  for (const kind of ['active','edit','waiting','pause']) $(kind).onclick=()=>{if(kind==='edit'&&!state.first_draft_at)return alert('请先记录首稿完成时间。');transition(kind);};
+  $('first').onclick=()=>{state.first_draft_at=stamp(); $('first').disabled=true; save();};
+  function end(outcome) {
+    if (outcome==='completed' && (!state.first_draft_at || !$('firstText').value.trim() || !$('finalText').value.trim())) return alert('请记录首稿时间，并填写首稿和最终稿。');
+    if (outcome==='failed' && !$('notes').value.trim()) return alert('请填写失败原因。');
+    transition(null); state.ended_at=stamp(); state.outcome=outcome;
+    for (const id of ['active','edit','waiting','pause','finish','fail','first']) $(id).disabled=true;
+    $('download').disabled=false; save();
+  }
+  $('finish').onclick=()=>end('completed'); $('fail').onclick=()=>end('failed');
+  $('download').onclick=()=>{
+    const data={schema_version:1,run_id:crypto.randomUUID(),case_id:$('caseId').value.trim(),arm:$('arm').value,model:$('model').value.trim(),interaction_turns:Number($('rounds').value),started_at:state.started_at,first_draft_at:state.first_draft_at,ended_at:state.ended_at,outcome:state.outcome,intervals:state.intervals,first_draft:$('firstText').value,final_answer:$('finalText').value,notes:$('notes').value,measurement:'manual_mode_switch'};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download=`${data.run_id}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  $('reset').onclick=()=>{if(!confirm('请先导出需要保留的记录。确定清除当前标签页暂存并新建吗？'))return;sessionStorage.removeItem(storageKey);location.reload();};
+  for(const id of fieldIds) $(id).addEventListener('input',save);
+  try {
+    const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');
+    if(saved) {
+      Object.assign(state,saved.state);
+      for(const id of fieldIds) if(saved.fields[id]!==undefined) $(id).value=saved.fields[id];
+      setButtons();
+      $('status').textContent=state.ended_at?'已结束（已恢复）':({'active':'人工操作','edit':'编辑回答','waiting':'模型等待','pause':'休息'})[state.current?.kind]||'尚未开始';
+    }
+  } catch { $('status').textContent='暂存无法读取，请检查记录'; }
+  window.addEventListener('beforeunload', event=>{if(state.started_at&&!state.ended_at){save();event.preventDefault();event.returnValue='';}});
+  setInterval(()=>{if(state.started_at&&!state.ended_at) $('elapsed').textContent=Math.round((Date.now()-Date.parse(state.started_at))/1000)+' 秒';},1000);
+})();
+</script>
+</body>
+</html>

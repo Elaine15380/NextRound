@@ -28,6 +28,22 @@ def fake_embedding(texts, *, query=False):
 
 
 class VectorTest(unittest.IsolatedAsyncioTestCase):
+    async def test_title_and_short_fragment_affect_selection(self):
+        engine = create_engine("sqlite:///:memory:")
+        meta = MetaData()
+        Table("users", meta, Column("id", Uuid, primary_key=True))
+        InterviewVector.__table__.to_metadata(meta)
+        meta.create_all(engine)
+        candidates = [
+            {"type": "material", "id": "a", "title": "库存盘点项目", "text": "完整的资源操作流程和权限校验设计方案。"},
+            {"type": "material", "id": "b", "title": "其他", "text": "项目介绍"},
+        ]
+        with Session(engine) as session, patch("app.services.vector_retrieval.embed_texts", return_value=[[0.8, 0.6], [0.8, 0.6]]) as embed:
+            embed.side_effect = lambda texts, query=False: [[1.0, 0.0] if query else [0.8, 0.6] for _ in texts]
+            result = await rank_vectors(AsyncDB(session), uuid4(), "库存盘点项目介绍", candidates)
+            self.assertEqual(result[0]["id"], "a")
+        engine.dispose()
+
     async def test_update_is_indexed_and_old_cache_removed_on_next_global_search(self):
         engine = create_engine("sqlite:///:memory:")
         meta = MetaData()

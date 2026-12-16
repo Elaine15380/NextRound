@@ -68,6 +68,11 @@ export function useChat(options: UseChatOptions = {}) {
   const messageQueueRef = useRef<QueuedMessage[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
   const modelRef = useRef<string | null>(null);
+  const [model, setModelState] = useState<string | null>(null);
+  const setModel = useCallback((value: string | null) => {
+    modelRef.current = value;
+    setModelState(value);
+  }, []);
   const temperatureRef = useRef<number | null>(null);
   const thinkingEffortRef = useRef<"low" | "medium" | "high" | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -547,9 +552,8 @@ export function useChat(options: UseChatOptions = {}) {
     queuedMessages,
     cancelQueued,
     clearQueued,
-    setModel: (model: string | null) => {
-      modelRef.current = model;
-    },
+    model,
+    setModel,
     setTemperature: (temperature: number | null) => {
       temperatureRef.current = temperature;
     },

@@ -1,0 +1,17 @@
+{
+  "case_id": "SYN-ANSWER-001",
+  "classification": "synthetic",
+  "confirmed_facts": [
+    {
+      "id": "F1",
+      "fact": "【占位】已确认事实",
+      "evidence": "【占位】资料及位置"
+    }
+  ],
+  "unknowns": [
+    "【占位】待确认内容"
+  ],
+  "forbidden_claims": [
+    "【占位】不可当作事实的内容"
+  ]
+}

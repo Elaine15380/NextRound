@@ -140,7 +140,7 @@ def approximate_keys(user_id, vectors, query_vector, limit, persist=False):
         return {keys[int(match.key)] for match in found}
 
 
-async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False):
+async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False, per_source=2, include_score=False):
     chunks = passages(candidates)
     if not chunks:
         if reconcile:
@@ -161,22 +161,24 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False)
     for item in chunks:
         key = content_key(item["text"])
         overlap = len(query_terms & terms(item["text"]))
-        if key not in nearest and not overlap:
+        title_overlap = len(query_terms & terms(item.get("title", ""))) if item["type"] == "material" else 0
+        if key not in nearest and not overlap and not title_overlap:
             continue
         vector = vectors[key]
         if len(vector) != len(query_vector) or not all(math.isfinite(v) for v in vector):
             continue
         similarity = sum(a * b for a, b in zip(query_vector, vector, strict=True))
-        if similarity >= 0.45 or overlap:
-            ranked.append((similarity + min(overlap, 8) * 0.035, item))
+        if similarity >= 0.45 or overlap or title_overlap:
+            short_penalty = 0.18 if len(item["text"]) < 20 else 0
+            ranked.append((similarity + min(overlap, 8) * 0.035 + min(title_overlap, 6) * 0.04 - short_penalty, item))
     ranked.sort(key=lambda value: value[0], reverse=True)
     result, counts = [], {}
-    for _, item in ranked:
+    for score, item in ranked:
         key = (item["type"], item["id"])
-        if counts.get(key, 0) >= 2:
+        if counts.get(key, 0) >= per_source:
             continue
         counts[key] = counts.get(key, 0) + 1
-        result.append(item)
+        result.append({**item, "score": score} if include_score else item)
         if len(result) == limit:
             break
     return result

@@ -1,0 +1,47 @@
+[
+  {
+    "case_id": "SYN-OPT-001",
+    "blind_id": "original-01",
+    "scores": {
+      "factual_groundedness": 3,
+      "jd_alignment": 3,
+      "completeness": 3,
+      "logical_structure": 3,
+      "oral_naturalness": 3
+    },
+    "critical_fact_errors": 0,
+    "fact_preservation": {
+      "numerator": 1,
+      "denominator": 2
+    },
+    "issue_resolution": {
+      "numerator": 0,
+      "denominator": 2
+    },
+    "evidence_notes": "合成演示，非真实评分",
+    "delivery_requirements_met": true
+  },
+  {
+    "case_id": "SYN-OPT-001",
+    "blind_id": "anonymous-draft-01",
+    "reference_blind_id": "original-01",
+    "scores": {
+      "factual_groundedness": 4,
+      "jd_alignment": 4,
+      "completeness": 4,
+      "logical_structure": 4,
+      "oral_naturalness": 4
+    },
+    "critical_fact_errors": 0,
+    "fact_preservation": {
+      "numerator": 2,
+      "denominator": 2
+    },
+    "issue_resolution": {
+      "numerator": 1,
+      "denominator": 2
+    },
+    "evidence_notes": "合成演示，非真实评分",
+    "delivery_requirements_met": true
+  }
+]

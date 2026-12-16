@@ -45,6 +45,13 @@ backend/app/
 - Separate `Create`, `Update`, `Response` schemas
 - Commands auto-discovered from `app/commands/`
 
+## Evaluation-driven iteration records
+
+- After every evaluation, experiment, or evaluation-driven optimization, update the applicable records without waiting for a separate request: the private canonical data at `backend/evals/private/iteration_log/records.json`, relevant anonymized Markdown under `backend/evals/docs/`, the local Excel view, and the user's linked Feishu evaluation workbook.
+- Follow `backend/evals/docs/README.md`: preserve earlier runs and failed results; link Case, Run, Issue, Change, Prompt and Version IDs; distinguish observed evidence, confirmed causes and hypotheses, as well as code changes, offline checks, real-model tests and regression results.
+- Do not invent missing scores, timings or historical configuration. Keep personal data, full prompts and outputs, credentials and ground truth out of public documentation and external model requests. Respect explicit restrictions on model calls and business-data changes.
+- The JSON and private evidence are the source of truth; synchronize the Excel and Feishu views from those records, check for existing user edits before writing, and verify the result. If a connector, permission or synchronization is unavailable, complete the local records and report precisely what could not be synchronized; do not claim automatic synchronization occurred.
+
 ## More Info
 
 - `docs/architecture.md` - Architecture details

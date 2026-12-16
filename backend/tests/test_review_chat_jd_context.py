@@ -7,10 +7,26 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from app.services.agent_session import AgentSession
-from app.services.interview_chat_context import ChatInput, build_chat_input
+from app.services.interview_chat_context import ChatInput, build_chat_input, optimization_query, followup_query
 
 
 class ReviewChatContextTest(unittest.IsolatedAsyncioTestCase):
+    def test_followup_uses_user_context_and_respects_new_topics(self):
+        history = [
+            {"role": "user", "content": '优化\n{"问题":"介绍 示例公司","回答":"库存盘点流程"}'},
+            {"role": "assistant", "content": "虚构的其他内容"},
+            {"role": "user", "content": "改成口述版"},
+        ]
+        query = followup_query("再改得自然一些", history)
+        self.assertIn("库存盘点流程", query)
+        self.assertNotIn("虚构的其他内容", query)
+        self.assertEqual(followup_query("换个项目介绍示例平台经历", history), "换个项目介绍示例平台经历")
+        self.assertEqual(followup_query("解释什么是数据库索引", history), "解释什么是数据库索引")
+
+    def test_optimization_query_uses_answer_without_followup_or_untrusted_prompt(self):
+        message = '固定提示\n{"问题":"项目介绍？","回答":"库存盘点流程","公司":"示例"}'
+        self.assertIn("库存盘点流程", optimization_query("项目介绍？", message))
+        self.assertEqual(optimization_query("另一个问题", message), "另一个问题")
     async def test_review_pins_resume_and_only_passes_source_label_to_client(self):
         user_id, conversation_id, record_id, project_id, resume_id = [uuid4() for _ in range(5)]
         conversation = SimpleNamespace(user_id=user_id, interview_context=None)

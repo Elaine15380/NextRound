@@ -23,6 +23,7 @@ type ThinkingEffort = "off" | "low" | "medium" | "high";
 type Tab = "model" | "settings";
 
 interface ChatControlsProps {
+  model: string | null;
   onModelChange?: (model: string | null) => void;
   onTemperatureChange?: (value: number | null) => void;
   onThinkingEffortChange?: (value: "low" | "medium" | "high" | null) => void;
@@ -41,6 +42,7 @@ const EFFORT_OPTIONS: { label: string; value: ThinkingEffort; hint: string }[] =
  * a tabbed control surface.
  */
 export function ChatControls({
+  model,
   onModelChange,
   onTemperatureChange,
   onThinkingEffortChange,
@@ -52,10 +54,13 @@ export function ChatControls({
   const [availableModels, setAvailableModels] = useState<{ value: string; label: string }[]>([
     { value: "", label: "Default" },
   ]);
-  const [selectedModel, setSelectedModel] = useState<{ value: string; label: string }>({
-    value: "",
-    label: "Default",
-  });
+  const models = useMemo(() => {
+    const items = [...availableModels];
+    if (!items.some((item) => item.value === "deepseek-flash")) items.push({ value: "deepseek-flash", label: "deepseek-flash" });
+    if (model && !items.some((item) => item.value === model)) items.push({ value: model, label: model });
+    return items;
+  }, [availableModels, model]);
+  const selectedModel = models.find((item) => item.value === (model || "")) || models[0] || { value: "", label: "Default" };
 
   useEffect(() => {
     // Fetch model list once on mount. `onModelChange` is intentionally NOT in
@@ -70,7 +75,6 @@ export function ChatControls({
             ...data.models.map((m: string) => ({ value: m, label: m })),
           ];
           setAvailableModels(models);
-          setSelectedModel(models[0]);
         }
       })
       .catch(() => {});
@@ -137,10 +141,9 @@ export function ChatControls({
         <div className="max-h-[420px] scrollbar-thin overflow-y-auto p-4">
           {tab === "model" && (
             <ModelPanel
-              models={availableModels}
+              models={models}
               selected={selectedModel}
               onPick={(m) => {
-                setSelectedModel(m);
                 onModelChange?.(m.value || null);
               }}
             />

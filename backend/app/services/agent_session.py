@@ -160,11 +160,13 @@ class AgentSession:
                 project_id=UUID(data["project_id"]) if data.get("project_id") else None,
                 review_session_id=UUID(data["review_session_id"]) if data.get("review_session_id") else None,
                 optimization_question=data.get("optimization_question"),
+                history=history,
             )
             await send_event(self.websocket, "reference_sources", {"sources": chat_input.sources})
             assistant = get_agent(
                 model_name=data.get("model"),
                 thinking_effort=data.get("thinking_effort"),
+                **({"system_prompt": chat_input.system_prompt, "max_tokens": chat_input.max_tokens} if chat_input.system_prompt else {}),
             )
             collected_tool_calls: list[dict[str, Any]] = []
             final_output = await self._stream_agent_response(

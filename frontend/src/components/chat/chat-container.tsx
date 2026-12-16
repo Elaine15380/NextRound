@@ -64,6 +64,7 @@ export function ChatContainer({
     queuedMessages,
     cancelQueued,
     clearQueued,
+    model,
     setModel,
     setTemperature,
     setThinkingEffort,
@@ -80,7 +81,7 @@ export function ChatContainer({
 
   useEffect(() => {
     const lastModel = [...currentMessages].reverse().find((message) => message.role === "assistant" && message.model_name)?.model_name;
-    if (lastModel?.startsWith("deepseek-")) setModel(lastModel);
+    if (lastModel) setModel(lastModel);
   }, [currentMessages]);
 
   useEffect(() => {
@@ -257,6 +258,7 @@ export function ChatContainer({
         currentConversationId !== null && isConversationLoading && messages.length === 0
       }
       sendMessage={sendMessage}
+      model={model}
       onModelChange={setModel}
       onTemperatureChange={setTemperature}
       onThinkingEffortChange={setThinkingEffort}
@@ -278,6 +280,7 @@ export function ChatContainer({
 }
 
 interface ChatUIProps {
+  model: string | null;
   messages: import("@/types").ChatMessage[];
   isConnected: boolean;
   isProcessing: boolean;
@@ -311,6 +314,7 @@ function ChatUI({
   isProcessing,
   isLoadingConversation,
   sendMessage,
+  model,
   onModelChange,
   onTemperatureChange,
   onThinkingEffortChange,
@@ -400,6 +404,7 @@ function ChatUI({
               </div>
               <div className="flex items-center gap-1">
                 <ChatControls
+                  model={model}
                   onModelChange={onModelChange}
                   onTemperatureChange={onTemperatureChange}
                   onThinkingEffortChange={onThinkingEffortChange}
