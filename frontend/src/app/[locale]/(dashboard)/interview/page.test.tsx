@@ -116,7 +116,7 @@ describe("面试工作台", () => {
     expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "问题库" }));
     fireEvent.click(screen.getAllByRole("button", { name: "请做自我介绍" })[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     await waitFor(() =>
       expect(mockApi.get).toHaveBeenCalledWith("/interview/questions/question-1/sources"),
     );
@@ -127,7 +127,7 @@ describe("面试工作台", () => {
     window.history.replaceState(null, "", "/interview?view=questions");
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("回答逐字稿"), { target: { value: "尚未保存" } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -143,7 +143,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "更新后的问题", category: "通用", source: "用户添加", tags: ["自我介绍", "通用"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     fireEvent.click(await screen.findByRole("button", { name: "编辑问题" }));
     fireEvent.change(screen.getByLabelText("问题标题"), { target: { value: "更新后的问题" } });
     fireEvent.click(screen.getByRole("button", { name: "保存问题" }));
@@ -158,7 +158,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "请做自我介绍", category: "通用", source: "用户添加", tags: ["自我介绍", "通用", "新增"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     const tags = screen.getByLabelText("问题标签");
     fireEvent.click(within(tags).getByRole("button", { name: "管理标签" }));
     expect(within(tags).getAllByText("#自我介绍")).toHaveLength(1);
@@ -174,7 +174,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "question-1", content: "请做自我介绍", category: "通用", source: "用户添加", tags: ["自我介绍", "通用", "项目"] });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     fireEvent.click(screen.getByRole("button", { name: "管理标签" }));
     const input = screen.getByRole("combobox", { name: "添加标签" });
     fireEvent.focus(input);
@@ -192,7 +192,7 @@ describe("面试工作台", () => {
     mockApi.patch.mockResolvedValue({ id: "answer-1" });
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     fireEvent.click(await screen.findByRole("button", { name: "原版 · 基础版" }));
     await waitFor(() => expect(screen.getByLabelText("回答逐字稿")).toHaveValue("原来的回答"));
     fireEvent.change(screen.getByLabelText("回答逐字稿"), { target: { value: "修改后的回答" } });
@@ -206,7 +206,7 @@ describe("面试工作台", () => {
     render(<InterviewPage />);
     await screen.findByLabelText("回答逐字稿");
     expect(screen.getByLabelText("回答逐字稿")).toHaveValue("未保存的回答");
-    fireEvent.click(screen.getByRole("button", { name: "修改" }));
+    fireEvent.click(screen.getByRole("button", { name: "修改版本信息" }));
     expect(screen.getByLabelText("版本名称")).toHaveValue("草稿");
     expect(screen.getByText("有未保存的修改")).toBeInTheDocument();
     sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:question-1`);
@@ -229,7 +229,7 @@ describe("面试工作台", () => {
     window.history.replaceState(null, "", "/interview?view=questions");
     render(<InterviewPage />);
     fireEvent.click((await screen.findAllByRole("button", { name: "请做自我介绍" }))[0]!);
-    fireEvent.click(within((await screen.findByRole("heading", { name: "请做自我介绍" })).closest("article")!).getByRole("button", { name: "编辑问题" }));
+    fireEvent.click(within((await screen.findAllByRole("heading", { name: "请做自我介绍" }))[0]!.closest("article")!).getByRole("button", { name: "编辑问题" }));
     const heading = screen.getByRole("heading", { name: "请做自我介绍" });
     fireEvent.touchStart(heading, { touches: [{ clientX: 200, clientY: 100 }] });
     fireEvent.touchEnd(heading, { changedTouches: [{ clientX: 80, clientY: 105 }] });
@@ -382,7 +382,7 @@ describe("面试工作台", () => {
     const readingPaper = first.parentElement;
     first.scrollIntoView = vi.fn();
     fireEvent.click(within(outline).getByRole("button", { name: "项目背景" }));
-    expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(first.scrollIntoView).toHaveBeenCalledWith({ behavior: "instant", block: "start" });
     fireEvent.click(within(outline).getByRole("button", { name: "项目背景" }));
     expect(first.scrollIntoView).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "项目背景" })).toBeInTheDocument();

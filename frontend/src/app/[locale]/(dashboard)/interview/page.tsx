@@ -18,13 +18,14 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { QuestionDocument, documentPaper, documentSurface, questionTagStyle } from "@/components/dashboard/question-document";
+import { QuestionDocument, documentPaper, documentSurface, questionTagStyle, removeHiddenAnswerVersion } from "@/components/dashboard/question-document";
 import { QuestionLibraryTools } from "@/components/dashboard/question-library-tools";
 import { buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { apiClient } from "@/lib/api-client";
 import { ANSWER_DRAFT_KEY, ANSWER_OPTIMIZATION_KEY, type AnswerOptimization } from "@/lib/answer-optimization-chat";
 import { useOutlineDragScroll } from "@/lib/outline-drag-scroll";
+import { buildQuestionOccurrences } from "@/lib/question-reading-order";
 
 function EditorLoading() {
   const tr = useLanguage();
@@ -103,7 +104,7 @@ export default function InterviewPage() {
   const [libraryAnswersError, setLibraryAnswersError] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(false);
   const [readingQuestionId, setReadingQuestionId] = useState("");
-  const [readingTarget, setReadingTarget] = useState<{ id: string } | null>(null);
+  const [readingTarget, setReadingTarget] = useState<{ id: string; tag: string } | null>(null);
   const [projectAnswers, setProjectAnswers] = useState<Answer[]>([]);
   const [projectAnswersLoading, setProjectAnswersLoading] = useState(false);
   const [projectAnswersError, setProjectAnswersError] = useState(false);
@@ -219,6 +220,7 @@ export default function InterviewPage() {
     for (const item of outlineQuestions) for (const tag of new Set(item.tags || [])) { const group = grouped.get(tag) || []; group.push(item); grouped.set(tag, group); }
     return grouped;
   }, [outlineQuestions]);
+  const readingOccurrences = useMemo(() => buildQuestionOccurrences(outlineQuestions, allTags, tagFilter, UNTAGGED), [outlineQuestions, allTags, tagFilter]);
   const questionIndex = filteredQuestions.findIndex((q) => q.id === questionId);
 
   useEffect(() => {
@@ -294,7 +296,7 @@ export default function InterviewPage() {
       if (requested === "questions" && readingQuestion) {
         setEditingQuestion(false);
         setReadingQuestionId(readingQuestion);
-        setReadingTarget({ id: readingQuestion });
+        setReadingTarget({ id: readingQuestion, tag: "" });
       } else if (requested === "questions" && restoredQuestion) {
         setQuestionId(restoredQuestion);
         setEditingQuestion(true);
@@ -473,9 +475,9 @@ export default function InterviewPage() {
     setAnswerDirty(false);
     setEditingTitle(false);
     setEditingQuestion(false);
-    if (!filteredQuestions.some((item) => item.id === id)) setTagFilter(tag);
+    if (tagFilter && tag !== tagFilter && !tag.startsWith(`${tagFilter}/`)) setTagFilter(tag);
     setReadingQuestionId(id);
-    setReadingTarget({ id });
+    setReadingTarget({ id, tag });
     const url = new URL(window.location.href);
     if (url.searchParams.has("question")) { url.searchParams.delete("question"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); }
   }
@@ -545,7 +547,7 @@ export default function InterviewPage() {
     const target = dropTarget?.kind === "question" && dropTarget.key === rowKey ? dropTarget.position : null;
     return <div key={q.id} className={`group/outline-row flex min-w-0 items-center rounded-md border-y-2 transition-colors duration-150 ${draggedQuestion === q.id ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { if (draggedQuestion && draggedQuestion !== q.id) { event.preventDefault(); const sourceIndex = questions.findIndex((item) => item.id === draggedQuestion); const position = sourceIndex < index ? "after" : "before"; setDropTarget((current) => current?.kind === "question" && current.key === rowKey && current.position === position ? current : { kind: "question", key: rowKey, position }); } }} onDrop={(event) => { event.preventDefault(); const source = draggedQuestion; setDraggedQuestion(""); setDropTarget(null); const sourceIndex = questions.findIndex((item) => item.id === source); if (sourceIndex >= 0) void moveQuestion(source, q.id, sourceIndex < index ? "after" : "before"); }}>
       <button type="button" draggable={!busy} disabled={busy} aria-label={`${tr("调整问题顺序：", "Reorder question: ")}${q.content}`} title={tr("拖动调整顺序", "Drag to reorder")} className="cursor-grab touch-none p-1 text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover/outline-row:opacity-100 focus-visible:opacity-100 active:cursor-grabbing" onDragStart={(event) => { setDraggedQuestion(q.id); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", q.id); }} onDragEnd={() => { setDraggedQuestion(""); setDropTarget(null); }} onKeyDown={(event) => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const up = event.key === "ArrowUp"; const target = group[groupIndex + (up ? -1 : 1)]; if (target) void moveQuestion(q.id, target.id, up ? "before" : "after"); }}><GripVertical size={15} /></button>
-      <button type="button" onClick={() => readOutlineQuestion(q.id, tag)} title={q.content} aria-pressed={editingQuestion ? questionId === q.id : readingQuestionId === q.id} className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground ${(editingQuestion ? questionId === q.id : readingQuestionId === q.id) ? "bg-foreground/5 font-medium text-foreground" : "hover:bg-accent"}`}><ReactMarkdown allowedElements={["p", "strong", "em", "del", "code"]} unwrapDisallowed components={{ p: "span" }}>{q.content.replace(/\n/g, " ")}</ReactMarkdown></button>
+      <button type="button" onClick={() => readOutlineQuestion(q.id, tag)} title={q.content} aria-pressed={editingQuestion ? questionId === q.id : readingQuestionId === q.id && readingTarget?.tag === tag} className={`min-w-0 flex-1 truncate rounded-md px-1 py-1 text-left text-xs text-muted-foreground ${(editingQuestion ? questionId === q.id : readingQuestionId === q.id && readingTarget?.tag === tag) ? "bg-foreground/5 font-medium text-foreground" : "hover:bg-accent"}`}><ReactMarkdown allowedElements={["p", "strong", "em", "del", "code"]} unwrapDisallowed components={{ p: "span" }}>{q.content.replace(/\n/g, " ")}</ReactMarkdown></button>
     </div>;
   }
   async function addQuestion(content: string, source = "用户添加") {
@@ -572,7 +574,7 @@ export default function InterviewPage() {
     { id: "home" as View, label: tr("工作台", "Workspace"), icon: LayoutDashboard },
     { id: "projects" as View, label: tr("面试记录", "Interviews"), icon: BriefcaseBusiness },
     { id: "questions" as View, label: tr("问题库", "Question bank"), icon: BookOpen },
-    { id: "facts" as View, label: tr("我的简历", "My resumes"), icon: UserRound },
+    { id: "facts" as View, label: tr("我的经历", "My experience"), icon: UserRound },
   ];
   return (
     <div className="mx-auto -mt-2 w-full max-w-[1440px] pb-12 sm:-mt-6">
@@ -663,11 +665,10 @@ export default function InterviewPage() {
                           onClick={() => openProject(p.id)}
                           className="rounded-lg border border-border p-3 text-left hover:border-foreground/30"
                         >
-                          <span className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-foreground/5 font-bold text-foreground">
-                            {p.company.slice(0, 1)}
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span title={p.company} aria-label={p.company} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground/5 font-bold text-foreground">{p.company.slice(0, 1)}</span>
+                            <span title={p.position} className="min-w-0 flex-1 truncate font-semibold">{p.position}</span>
                           </span>
-                          <p className="font-semibold">{p.position}</p>
-                          <p className="mt-1 text-sm text-muted-foreground">{p.company}</p>
                         </button>
                       ))}
                     </div>
@@ -754,8 +755,10 @@ export default function InterviewPage() {
                               key={p.id}
                               onClick={() => openProject(p.id)}
                             >
-                              <p className="font-semibold">{p.position}</p>
-                              <p className="text-sm text-muted-foreground">{p.company}</p>
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span title={p.company} aria-label={p.company} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground/5 font-bold text-foreground">{p.company.slice(0, 1)}</span>
+                                <span title={p.position} className="min-w-0 flex-1 truncate font-semibold">{p.position}</span>
+                              </span>
                             </button>
                           ))}
                         </div>
@@ -912,7 +915,7 @@ export default function InterviewPage() {
                           </details>
                           <div className="space-y-4 rounded-lg border border-border p-4">
                           <h4 className="font-semibold">{tr("1. 获取准备问题", "1. Get preparation questions")}</h4>
-                          {resumesLoading ? <p className="text-sm text-muted-foreground">{tr("正在读取关联简历…", "Loading linked resumes…")}</p> : resumesError ? <p role="alert" className="text-sm text-destructive">{tr("无法读取关联简历，请重新打开准备问题重试。", "Could not load linked resumes. Please reopen this section.")}</p> : <p className="text-sm text-muted-foreground">{resumes.find((resume) => (resume.project_ids || []).includes(projectId)) ? `${tr("已关联简历：", "Linked resume: ")}${resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.title}` : tr("当前项目未关联简历，可在“我的简历”中关联。", "No resume is linked. Link one in My resumes.")}</p>}
+                          {resumesLoading ? <p className="text-sm text-muted-foreground">{tr("正在读取关联简历…", "Loading linked resumes…")}</p> : resumesError ? <p role="alert" className="text-sm text-destructive">{tr("无法读取关联简历，请重新打开准备问题重试。", "Could not load linked resumes. Please reopen this section.")}</p> : <p className="text-sm text-muted-foreground">{resumes.find((resume) => (resume.project_ids || []).includes(projectId)) ? `${tr("已关联简历：", "Linked resume: ")}${resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.title}` : tr("当前项目未关联简历，可在“我的经历”中关联。", "No resume is linked. Link one in My experience.")}</p>}
                           <p className="text-xs text-muted-foreground">
                             {tr("生成问题会调用模型，可能产生费用。检索面经只通过搜索引擎查找线索。", "Generating questions uses an AI model and may incur charges. Searching uses a search engine.")}
                           </p>
@@ -987,7 +990,7 @@ export default function InterviewPage() {
               <>
                 <QuestionLibraryTools availableTags={allTags} onChanged={async () => { await refresh(); await loadLibraryAnswers(); }} search={<input className={`${input} sm:max-w-72 sm:flex-1`} placeholder={tr("搜索问题或标签", "Search questions or tags")} aria-label={tr("搜索问题", "Search questions")} value={filter} onChange={(e) => setFilter(e.target.value)} />} />
                 <section className="grid md:grid-cols-[280px_1fr]">
-                  <div className="min-h-0 rounded-xl border border-border bg-card p-4 sm:p-5 md:sticky md:top-4 md:self-start">
+                  <div className="min-h-0 rounded-xl border border-border bg-card px-2 py-4 sm:px-2.5 sm:py-5 md:sticky md:top-4 md:self-start">
                     <div ref={outlineRef} aria-label={tr("问题大纲", "Question outline")} tabIndex={0} data-lenis-prevent onWheel={(event) => event.stopPropagation()} className="min-h-0" style={{ maxHeight: "max(12rem, calc(100dvh - 17rem))", overflowY: "auto", overscrollBehavior: "contain" }}>
                       <button className={`block w-full rounded-md px-2 py-1 text-left text-sm font-semibold ${!tagFilter && !readingQuestionId ? "bg-foreground/10" : "hover:bg-muted"}`} aria-pressed={!tagFilter && !readingQuestionId} onClick={() => showDocument("")}>{tr("全部", "All")}</button>
                       {allTags.filter((tag) => !collapsedTags.some((parent) => tag.startsWith(`${parent}/`))).map((tag) => {
@@ -999,20 +1002,20 @@ export default function InterviewPage() {
                         const siblings = tagsByParent.get(parent) || [];
                         const index = siblings.indexOf(tag);
                         const target = dropTarget?.kind === "tag" && dropTarget.key === tag ? dropTarget.position : null;
-                        return <div key={tag} style={{ paddingLeft: `${(tag.split("/").length - 1) * 20}px` }}>
-                          <div className={`group/outline-row flex min-w-0 items-center gap-1 rounded-md border-y-2 transition-colors duration-150 ${draggedTag === tag ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { const sourceParent = draggedTag.includes("/") ? draggedTag.slice(0, draggedTag.lastIndexOf("/")) : ""; if (draggedTag && draggedTag !== tag && sourceParent === parent) { event.preventDefault(); event.stopPropagation(); const position = siblings.indexOf(draggedTag) < index ? "after" : "before"; setDropTarget((current) => current?.kind === "tag" && current.key === tag && current.position === position ? current : { kind: "tag", key: tag, position }); } }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const source = draggedTag; setDraggedTag(""); setDropTarget(null); const sourceIndex = siblings.indexOf(source); if (sourceIndex >= 0) void moveTag(source, tag, sourceIndex < index ? "after" : "before"); }}>
+                        return <div key={tag} style={{ paddingLeft: `${(tag.split("/").length - 1) * 16}px` }}>
+                          <div className={`group/outline-row flex min-w-0 items-center gap-0 rounded-md border-y-2 transition-colors duration-150 ${draggedTag === tag ? "opacity-40" : ""} ${target === "before" ? "border-t-primary border-b-transparent bg-primary/5" : target === "after" ? "border-b-primary border-t-transparent bg-primary/5" : "border-transparent"}`} onDragOver={(event) => { const sourceParent = draggedTag.includes("/") ? draggedTag.slice(0, draggedTag.lastIndexOf("/")) : ""; if (draggedTag && draggedTag !== tag && sourceParent === parent) { event.preventDefault(); event.stopPropagation(); const position = siblings.indexOf(draggedTag) < index ? "after" : "before"; setDropTarget((current) => current?.kind === "tag" && current.key === tag && current.position === position ? current : { kind: "tag", key: tag, position }); } }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const source = draggedTag; setDraggedTag(""); setDropTarget(null); const sourceIndex = siblings.indexOf(source); if (sourceIndex >= 0) void moveTag(source, tag, sourceIndex < index ? "after" : "before"); }}>
                             {expandable ? <button type="button" className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-muted-foreground hover:bg-muted" aria-label={tr(`${collapsed ? "展开" : "收起"}标签 ${tag}`, `${collapsed ? "Expand" : "Collapse"} tag ${tag}`)} aria-expanded={!collapsed} onClick={() => setCollapsedTags((current) => collapsed ? current.filter((item) => item !== tag) : [...current, tag])}>{collapsed ? "▸" : "▾"}</button> : <span className="w-6 shrink-0" />}
                             {siblings.length > 1 ? <button type="button" draggable={!busy} disabled={busy} aria-label={`${tr("调整标签顺序：", "Reorder tag: ")}${tag}`} title={tr("拖动调整同级标签顺序", "Drag to reorder tags")} className="flex w-[18px] shrink-0 cursor-grab justify-center text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover/outline-row:opacity-100 focus-visible:opacity-100 active:cursor-grabbing" onDragStart={(event) => { event.stopPropagation(); setDraggedTag(tag); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", tag); }} onDragEnd={() => { setDraggedTag(""); setDropTarget(null); }} onKeyDown={(event) => { if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return; event.preventDefault(); const up = event.key === "ArrowUp"; const target = siblings[index + (up ? -1 : 1)]; if (target) void moveTag(tag, target, up ? "before" : "after"); }}><GripVertical size={14} /></button> : <span className="w-[18px] shrink-0" />}
                             {renamingTag === tag ? <input autoFocus aria-label={`标签 ${tag} 的新名称`} className={`${input} min-w-0 flex-1 ${tagTypography}`} value={renamedTag} maxLength={50} onChange={(e) => setRenamedTag(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void renameTag(tag); } else if (e.key === "Escape") { e.preventDefault(); setRenamingTag(""); } }} /> : <button type="button" aria-label={`#${tag}`} aria-pressed={tagFilter === tag && !readingQuestionId} title={`#${tag}${tr("（双击重命名）", " (double-click to rename)")}`} className={`min-w-0 flex-1 truncate rounded-md px-1 py-1 text-left ${tagTypography} ${tagFilter === tag && !readingQuestionId ? "bg-foreground/10" : "hover:bg-muted"}`} onClick={() => showDocument(tag)} onDoubleClick={() => { setRenamingTag(tag); setRenamedTag(tag.split("/").at(-1) || ""); }}>#{tag.split("/").at(-1)}</button>}
                           </div>
                           {renamingTag === tag && <p className="pl-6 text-xs text-muted-foreground">{tr("Enter 保存，Esc 取消；下级同步更名，同名标签合并。", "Press Enter to save or Esc to cancel. Subtags will be renamed too.")}</p>}
-                          {!collapsed && directQuestions.length > 0 && <div className="pl-6">{directQuestions.map((q) => outlineQuestion(q, directQuestions, tag))}</div>}
+                          {!collapsed && directQuestions.length > 0 && <div className="pl-4">{directQuestions.map((q) => outlineQuestion(q, directQuestions, tag))}</div>}
                         </div>;
                       })}
                       {outlineQuestions.some((q) => !(q.tags || []).length) && (() => {
                         const untagged = outlineQuestions.filter((q) => !(q.tags || []).length);
                         const collapsed = collapsedTags.includes(UNTAGGED);
-                        return <div><div className="flex items-center gap-1"><button type="button" className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-muted-foreground hover:bg-muted" aria-label={tr(`${collapsed ? "展开" : "收起"}未分类`, `${collapsed ? "Expand" : "Collapse"} Uncategorized`)} aria-expanded={!collapsed} onClick={() => setCollapsedTags((current) => collapsed ? current.filter((item) => item !== UNTAGGED) : [...current, UNTAGGED])}>{collapsed ? "▸" : "▾"}</button><button type="button" aria-pressed={tagFilter === UNTAGGED} className={`min-w-0 flex-1 rounded-md px-1 py-1 text-left text-sm font-semibold ${tagFilter === UNTAGGED ? "bg-foreground/10 font-semibold" : "hover:bg-muted"}`} onClick={() => showDocument(UNTAGGED)}>{tr("未分类", "Uncategorized")}</button></div>{!collapsed && <div className="pl-6">{untagged.map((q) => outlineQuestion(q, untagged, UNTAGGED))}</div>}</div>;
+                        return <div><div className="flex items-center gap-1"><button type="button" className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-base leading-none text-muted-foreground hover:bg-muted" aria-label={tr(`${collapsed ? "展开" : "收起"}未分类`, `${collapsed ? "Expand" : "Collapse"} Uncategorized`)} aria-expanded={!collapsed} onClick={() => setCollapsedTags((current) => collapsed ? current.filter((item) => item !== UNTAGGED) : [...current, UNTAGGED])}>{collapsed ? "▸" : "▾"}</button><button type="button" aria-pressed={tagFilter === UNTAGGED} className={`min-w-0 flex-1 rounded-md px-1 py-1 text-left text-sm font-semibold ${tagFilter === UNTAGGED ? "bg-foreground/10 font-semibold" : "hover:bg-muted"}`} onClick={() => showDocument(UNTAGGED)}>{tr("未分类", "Uncategorized")}</button></div>{!collapsed && <div className="pl-4">{untagged.map((q) => outlineQuestion(q, untagged, UNTAGGED))}</div>}</div>;
                       })()}
                     </div>
                     {!questions.length && (
@@ -1022,7 +1025,7 @@ export default function InterviewPage() {
                     )}
                   </div>
                   {!editingQuestion ? (
-                    <QuestionDocument questions={filteredQuestions} answers={libraryAnswers} projects={projects} loading={libraryAnswersLoading} error={libraryAnswersError} onRetry={loadLibraryAnswers} onEdit={selectQuestion} scrollTarget={readingTarget} />
+                    <QuestionDocument questions={filteredQuestions} occurrences={readingOccurrences} answers={libraryAnswers} projects={projects} loading={libraryAnswersLoading} error={libraryAnswersError} onRetry={loadLibraryAnswers} onEdit={selectQuestion} scrollTarget={readingTarget} />
                   ) : <div className={documentSurface} onTouchStart={(e) => {
                     const target = e.target as HTMLElement;
                     if (target.closest("textarea, input, select, button, a")) return;
@@ -1056,7 +1059,7 @@ export default function InterviewPage() {
                           </section>
                           <div className="flex flex-wrap gap-2" aria-label={tr("回答版本", "Answer versions")}>{answers.map((a) => <button key={a.id} className={`${secondary} ${selectedAnswerId === a.id ? "border-foreground bg-muted font-semibold" : ""}`} aria-pressed={selectedAnswerId === a.id} onClick={() => { if (answerDirty && !window.confirm(tr("当前回答有未保存的修改，确定切换版本吗？", "You have unsaved changes. Switch versions?"))) return; setAnswerDirty(false); setDraft(a.content); setVersionTitle(a.title); setSelectedAnswerId(a.id); selectProjectContext(a.project_id || ""); setVersionSettingsOpen(false); }}>{a.title === "基础版" && !a.project_id ? tr("基础版", "Base version") : a.title}{a.project_id ? ` · ${projects.find((p) => p.id === a.project_id)?.company || "关联岗位"}` : a.title === "基础版" ? "" : tr(" · 基础版", " · Base version")}</button>)}<button className={secondary} disabled={answersLoading || answersFailed} aria-pressed={!selectedAnswerId && versionTitle === "新版本"} onClick={() => { if (answerDirty && !window.confirm(tr("当前回答有未保存的修改，确定新建版本吗？", "You have unsaved changes. Create a new version?"))) return; setSelectedAnswerId(""); setVersionTitle("新版本"); selectProjectContext(""); setVersionSettingsOpen(true); setAnswerDirty(true); }}>{tr("＋ 新建版本", "+ New version")}</button></div>
                           <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{versionTitle === "基础版" ? tr("基础版", "Base version") : versionTitle} · {projectId ? (projects.find((p) => p.id === projectId) ? `${projects.find((p) => p.id === projectId)?.company} · ${projects.find((p) => p.id === projectId)?.position}` : tr("关联岗位", "Linked role")) : tr("不关联岗位", "No linked role")}</span><div className="flex items-center gap-1"><button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} title={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} aria-expanded={versionSettingsOpen} onClick={() => setVersionSettingsOpen((open) => !open)}><Pencil size={17} aria-hidden="true" /></button>{selectedAnswerId && <button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50" aria-label={tr("删除版本", "Delete version")} title={tr("删除版本", "Delete version")} disabled={busy || answersLoading || answersFailed} onClick={() => { const current = answers.find((item) => item.id === selectedAnswerId); if (!current) return; const warning = answerDirty ? tr("\n当前未保存的修改也将丢失。", "\nUnsaved changes will also be lost.") : ""; if (!window.confirm(tr(`确定删除“${current.title}”版本吗？删除后无法恢复。${warning}`, `Delete version “${current.title}”? This cannot be undone.${warning}`))) return; void run(async () => { await apiClient.delete(`/interview/questions/${question.id}/answers/${current.id}`); const remaining = answers.filter((item) => item.id !== current.id); const next = remaining.find((item) => !item.project_id && item.title === "基础版") || remaining[0]; setAnswers(remaining); setSelectedAnswerId(next?.id || ""); setDraft(next?.content || ""); setVersionTitle(next?.title || "基础版"); selectProjectContext(next?.project_id || ""); setAnswerDirty(false); setVersionSettingsOpen(false); try { sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} await loadLibraryAnswers(); if (current.project_id) setProjectAnswers(await all<Answer>(`/interview/projects/${current.project_id}/answers`)); }, ""); }}><Trash2 size={17} aria-hidden="true" /></button>}</div></div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{versionTitle === "基础版" ? tr("基础版", "Base version") : versionTitle} · {projectId ? (projects.find((p) => p.id === projectId) ? `${projects.find((p) => p.id === projectId)?.company} · ${projects.find((p) => p.id === projectId)?.position}` : tr("关联岗位", "Linked role")) : tr("不关联岗位", "No linked role")}</span><div className="flex items-center gap-1"><button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} title={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} aria-expanded={versionSettingsOpen} onClick={() => setVersionSettingsOpen((open) => !open)}><Pencil size={17} aria-hidden="true" /></button>{selectedAnswerId && <button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50" aria-label={tr("删除版本", "Delete version")} title={tr("删除版本", "Delete version")} disabled={busy || answersLoading || answersFailed} onClick={() => { const current = answers.find((item) => item.id === selectedAnswerId); if (!current) return; const warning = answerDirty ? tr("\n当前未保存的修改也将丢失。", "\nUnsaved changes will also be lost.") : ""; if (!window.confirm(tr(`确定删除“${current.title}”版本吗？删除后无法恢复。${warning}`, `Delete version “${current.title}”? This cannot be undone.${warning}`))) return; void run(async () => { await apiClient.delete(`/interview/questions/${question.id}/answers/${current.id}`); removeHiddenAnswerVersion(question.id, current.id); const remaining = answers.filter((item) => item.id !== current.id); const next = remaining.find((item) => !item.project_id && item.title === "基础版") || remaining[0]; setAnswers(remaining); setSelectedAnswerId(next?.id || ""); setDraft(next?.content || ""); setVersionTitle(next?.title || "基础版"); selectProjectContext(next?.project_id || ""); setAnswerDirty(false); setVersionSettingsOpen(false); try { sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} await loadLibraryAnswers(); if (current.project_id) setProjectAnswers(await all<Answer>(`/interview/projects/${current.project_id}/answers`)); }, ""); }}><Trash2 size={17} aria-hidden="true" /></button>}</div></div>
                             {versionSettingsOpen && <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{tr("版本名称", "Version name")}<input className={`${input} mt-1`} maxLength={255} value={versionTitle} onChange={(e) => { setVersionTitle(e.target.value); setAnswerDirty(true); }} /></label><label className="block text-sm">{tr("关联岗位", "Linked role")}<select className={`${input} mt-1`} value={projectId} onChange={(e) => { selectProjectContext(e.target.value); setAnswerDirty(true); }}><option value="">{tr("不关联岗位", "No linked role")}</option>{projects.map((p) => <option value={p.id} key={p.id}>{p.company} · {p.position}</option>)}</select></label></div>}
                             <div className="space-y-2">{!answersLoading && !answersFailed && <AnswerEditor key={`${question.id}:${selectedAnswerId || "new"}`} value={draft} onChange={(value) => { setDraft(value); setAnswerDirty(true); }} />}{draft.length > 20000 && <p role="alert" className="text-xs text-destructive">{tr("回答不能超过 20000 字，请缩短后保存。", "Answers must be no more than 20,000 characters.")}</p>}</div>
                             {answersLoading && <p role="status" className="text-xs text-muted-foreground">{tr("正在读取回答版本…", "Loading answer versions…")}</p>}
