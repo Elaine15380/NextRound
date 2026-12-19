@@ -1,5 +1,5 @@
 
-# Frontend development configuration
+# Frontend production-style configuration
 # Usage: docker-compose -f docker-compose.frontend.yml up -d
 #
 # Note: Backend must be running first (docker-compose up -d)
@@ -27,7 +27,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NODE_ENV=development
+      - NODE_ENV=production
       # Server-side only: resolved inside this container, never by the browser.
       - BACKEND_URL=${BACKEND_URL:-http://host.docker.internal:8000}
     extra_hosts:
