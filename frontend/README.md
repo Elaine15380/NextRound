@@ -1,7 +1,7 @@
-# job_agent — Frontend
+# NextRound — Frontend
 
 Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS, with the AI chat
-interface, auth, and dashboard for **job_agent**.
+interface, auth, and dashboard for **NextRound**.
 
 ## Prerequisites
 

@@ -1,6 +1,6 @@
-# job_agent
+# NextRound
 
-A FastAPI project
+An AI-powered workspace for interview preparation, review, and personal knowledge management.
 
 > Generated with [Full-Stack AI Agent Template](https://github.com/vstorm-co/full-stack-ai-agent-template).
 
