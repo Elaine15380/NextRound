@@ -326,7 +326,7 @@ export function MessageItem({ message, groupPosition, onRegenerate }: MessageIte
             <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
               {message.referenceSources.map((source, index) => (
                 <li key={`${source.type}-${source.id}-${index}`}>
-                  <p className="font-medium">{source.title}</p>
+                  <p className="font-medium">{source.title}{source.content_scope && <span className="ml-2 text-xs text-muted-foreground">{source.content_scope === "full" ? tr("全文", "Full document") : tr("命中段落", "Matched paragraph")}</span>}</p>
                   {source.text && <p className="whitespace-pre-wrap text-muted-foreground">{source.text}</p>}
                 </li>
               ))}

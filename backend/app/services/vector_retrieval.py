@@ -23,11 +23,14 @@ logger = logging.getLogger(__name__)
 def passages(candidates):
     result = []
     for candidate in candidates:
-        for paragraph in re.split(r"\n+", candidate["text"]):
+        for match in re.finditer(r"[^\n]+", candidate["text"]):
+            paragraph = match.group()
             for offset in range(0, len(paragraph), 200):
-                chunk = paragraph[offset:offset + 200].strip()
+                raw = paragraph[offset:offset + 200]
+                chunk = raw.strip()
                 if chunk:
-                    result.append({**candidate, "text": chunk})
+                    start = match.start() + offset + len(raw) - len(raw.lstrip())
+                    result.append({**candidate, "text": chunk, "start": start, "end": start + len(chunk)})
     return result
 
 
@@ -140,7 +143,7 @@ def approximate_keys(user_id, vectors, query_vector, limit, persist=False):
         return {keys[int(match.key)] for match in found}
 
 
-async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False, per_source=2, include_score=False):
+async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False, per_source=2, include_score=False, allow_all=False):
     chunks = passages(candidates)
     if not chunks:
         if reconcile:
@@ -150,7 +153,7 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False,
     vectors = await ensure_vectors(db, user_id, chunks)
     if reconcile:
         await clear_stale_vectors(db, user_id, set(vectors))
-    query_vector = (await run_in_threadpool(embed_texts, [query[:1000]], query=True))[0]
+    query_vector = (await run_in_threadpool(embed_texts, [query], query=True))[0]
     try:
         nearest = await run_in_threadpool(approximate_keys, user_id, vectors, query_vector, limit, reconcile)
     except ImportError:
@@ -168,7 +171,7 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False,
         if len(vector) != len(query_vector) or not all(math.isfinite(v) for v in vector):
             continue
         similarity = sum(a * b for a, b in zip(query_vector, vector, strict=True))
-        if similarity >= 0.45 or overlap or title_overlap:
+        if allow_all or similarity >= 0.45 or overlap or title_overlap:
             short_penalty = 0.18 if len(item["text"]) < 20 else 0
             ranked.append((similarity + min(overlap, 8) * 0.035 + min(title_overlap, 6) * 0.04 - short_penalty, item))
     ranked.sort(key=lambda value: value[0], reverse=True)

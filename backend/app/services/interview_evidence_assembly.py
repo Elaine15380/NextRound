@@ -1,39 +1,55 @@
-"""Bounded project evidence assembly over freshly authorized business candidates."""
-import hashlib
+"""Select document paragraphs and complete documents within an estimated budget."""
 from collections import defaultdict
+import json
+from app.services.interview_context_budget import estimated_tokens
 
 
-def assemble_project_evidence(ranked, authorized_candidates, *, max_total_bytes=48000, max_document_bytes=24000, max_documents=3):
-    """Expand only materials present in the current ownership/scope-filtered candidate set.
+def evidence_cost(items):
+    # Evidence JSON is itself embedded in the user message, then serialized again.
+    return estimated_tokens(json.dumps(items, ensure_ascii=False))
 
-    UTF-8 byte caps are conservative size guards, not provider token counts.
-    No persistence: updated, revoked and deleted documents are rechecked on every turn.
-    """
-    docs={str(item['id']):item for item in authorized_candidates if item.get('type')=='material'}
-    grouped=defaultdict(list);seen=set()
-    for rank,item in enumerate(ranked,1):
-        if item.get('type')!='material' or str(item.get('id')) not in docs:
+
+def assemble_project_evidence(ranked, authorized_candidates, *, budget_tokens, report=None):
+    docs = {str(item['id']): item for item in authorized_candidates if item.get('type') == 'material'}
+    grouped = defaultdict(list)
+    seen = set()
+    for rank, item in enumerate(ranked, 1):
+        doc_id = str(item.get('id'))
+        if item.get('type') != 'material' or doc_id not in docs:
             continue
-        text=item.get('text','').strip()
-        if len(text)<20:
+        start, end = item.get('start'), item.get('end')
+        text = docs[doc_id].get('text', '')
+        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start or text[start:end] != item.get('text'):
+            continue  # Never use ambiguous string matching for repeated text.
+        identity = (doc_id, start, end)
+        if identity in seen:
             continue
-        key=hashlib.sha256(text.encode()).hexdigest()
-        if key in seen:
-            continue
-        seen.add(key); grouped[str(item['id'])].append((rank,item))
-    # Include short documents when their single fragment is a strong match.
-    eligible=[(items[0][0],doc_id,items) for doc_id,items in grouped.items()
-              if len(items)>=2 or (len(docs[doc_id].get('text',''))<=200 and items[0][1].get('score',0)>=0.65)]
-    eligible.sort(key=lambda row:row[0]);remaining=max_total_bytes;out=[]
-    for _,doc_id,hits in eligible[:max_documents]:
-        doc=docs[doc_id];original=doc.get('text','')
-        if not isinstance(original,str) or not original.strip() or remaining<=0:continue
-        cap=min(remaining,max_document_bytes);encoded=original.encode('utf-8')
-        if len(encoded)<=cap: selected=original
-        else:
-            index=original.find(hits[0][1]['text']); start=max(0,index-500) if index>=0 else 0
-            selected=original[start:].encode('utf-8')[:cap].decode('utf-8',errors='ignore')
-        if not selected:continue
-        out.append({'type':'material','id':doc_id,'title':doc['title'],'text':selected})
-        remaining-=len(selected.encode('utf-8'))
-    return out
+        seen.add(identity)
+        grouped[doc_id].append((rank, start, end))
+    order = sorted(grouped, key=lambda key: (grouped[key][0][0], -len(grouped[key]), key))
+    selected = []
+    omitted = []
+    for index, doc_id in enumerate(order):
+        doc = docs[doc_id]; text = doc['text']; _, start, end = grouped[doc_id][0]
+        para_start = text.rfind('\n', 0, start) + 1
+        para_end = text.find('\n', end)
+        if para_end < 0:
+            para_end = len(text)
+        item = {'type': 'material', 'id': doc_id, 'title': doc['title'], 'text': text[para_start:para_end],
+                'content_scope': 'paragraph', 'start': para_start, 'end': para_end}
+        if evidence_cost(selected + [item]) > budget_tokens:
+            omitted = order[index:]
+            break
+        selected.append(item)
+    # Basic coverage is reserved before full documents are expanded.
+    for index, item in enumerate(selected):
+        full = {**item, 'text': docs[item['id']]['text'], 'content_scope': 'full', 'start': 0,
+                'end': len(docs[item['id']]['text'])}
+        replacement = selected[:index] + [full] + selected[index + 1:]
+        if evidence_cost(replacement) <= budget_tokens:
+            selected[index] = full
+    if report is not None:
+        report.update({'candidate_documents': len(order), 'included_documents': len(selected),
+                       'omitted_document_ids': omitted, 'omitted_documents': [{'id': key, 'title': docs[key]['title']} for key in omitted], 'estimated_evidence_tokens': evidence_cost(selected) if selected else 0,
+                       'scope_by_document': [{'id': item['id'], 'title': item['title'], 'scope': item['content_scope']} for item in selected]})
+    return selected

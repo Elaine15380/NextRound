@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
+import { toast } from "sonner";
 import { useWebSocket } from "./use-websocket";
 import { useChatStore, useAuthStore } from "@/stores";
 import type {
@@ -112,6 +113,12 @@ export function useChat(options: UseChatOptions = {}) {
       };
 
       switch (wsEvent.type) {
+        case "context_budget": {
+          const budget = wsEvent.data as { evidence_budget?: number; omitted_documents?: { title: string }[] };
+          if (budget.evidence_budget === 0) toast.warning("当前上下文没有剩余空间，本次未加入项目资料。");
+          else if (budget.omitted_documents?.length) toast.warning(`部分资料因上下文空间不足未加入：${budget.omitted_documents.map((item) => item.title).join("、")}`);
+          break;
+        }
         case "reference_sources": {
           referenceSourcesRef.current = (wsEvent.data as { sources: ReferenceSource[] }).sources;
           break;

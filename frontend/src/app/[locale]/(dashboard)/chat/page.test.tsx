@@ -16,8 +16,17 @@ it("从回答优化进入时清空旧对话并带入当前问答", async () => {
   sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ question: "面试问题？", answer: "我的原回答", company: "", position: "", jobDescription: "" }));
   render(<ChatPage />);
   expect(await screen.findByText(/我的原回答/)).toHaveTextContent("面试问题？");
+  expect(screen.getByText(/我的原回答/)).toHaveTextContent("请帮我优化下面的面试回答，并列出使用的资料名称。");
   expect(stores.reset).toHaveBeenCalled();
   expect(stores.clear).toHaveBeenCalled();
+  sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+});
+
+it("刷新后恢复已编辑的优化草稿", async () => {
+  window.history.replaceState(null, "", "/chat?optimize_answer=1");
+  sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ question: "面试问题？", answer: "我的原回答", pendingPrompt: "请侧重设计原因" }));
+  render(<ChatPage />);
+  expect(await screen.findByText("请侧重设计原因")).toBeInTheDocument();
   sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
 });
 

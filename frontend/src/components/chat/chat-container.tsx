@@ -18,23 +18,27 @@ import { useConversationStore, useChatStore } from "@/stores";
 import { useConversations } from "@/hooks";
 import { useSlashCommands } from "@/hooks";
 import { apiClient } from "@/lib/api-client";
-import { ANSWER_OPTIMIZATION_KEY } from "@/lib/answer-optimization-chat";
+import { ANSWER_OPTIMIZATION_KEY, editedOptimizationQuestion } from "@/lib/answer-optimization-chat";
 import { useLanguage } from "@/lib/ui-language";
 
 const SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 150;
 
 export function ChatContainer({
-  reviewSessionId = null, optimizationPrompt = null, optimizationProjectId, optimizationQuestion,
+  reviewSessionId = null, optimizationPrompt = null, optimizationProjectId, optimizationScope,
 }: {
   reviewSessionId?: string | null;
   optimizationPrompt?: string | null;
   optimizationProjectId?: string;
   optimizationQuestion?: string;
+  optimizationScope?: string;
 }) {
   const [reviewPrompt, setReviewPrompt] = useState("");
   const [reviewError, setReviewError] = useState("");
   const reviewSent = useRef(false);
   const optimizationSent = useRef(false);
+  const optimizationInitialized = useRef(false);
+  const [optimizationPending, setOptimizationPending] = useState(false);
+  const [selectedOptimizationProject, setSelectedOptimizationProject] = useState("");
   const reviewLinkPending = useRef(true);
   const {
     currentConversationId,
@@ -47,6 +51,13 @@ export function ChatContainer({
 
   const handleConversationCreated = useCallback((conversationId: string) => {
     void fetchConversations();
+    if (optimizationSent.current) {
+      sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("optimize_answer");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      setOptimizationPending(false);
+    }
     if (reviewSessionId && reviewSent.current && reviewLinkPending.current) {
       reviewLinkPending.current = false;
       void apiClient.put(`/interview/sessions/${reviewSessionId}/conversation`, { conversation_id: conversationId })
@@ -107,15 +118,37 @@ export function ChatContainer({
   }, [reviewPrompt, isConnected, sendMessage]);
 
   useEffect(() => {
-    if (!optimizationPrompt || !isConnected || optimizationSent.current) return;
-    optimizationSent.current = true;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("optimize_answer");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    sessionStorage.removeItem(ANSWER_OPTIMIZATION_KEY);
+    if (optimizationPrompt === null || optimizationInitialized.current) return;
+    optimizationInitialized.current = true;
+    setSelectedOptimizationProject(optimizationProjectId || "");
+    setOptimizationPending(true);
     setModel("deepseek-flash");
-    sendMessage(optimizationPrompt, undefined, undefined, undefined, optimizationProjectId, optimizationQuestion);
-  }, [optimizationPrompt, optimizationProjectId, optimizationQuestion, isConnected, sendMessage, setModel]);
+  }, [optimizationPrompt, optimizationProjectId, setModel]);
+
+  const saveOptimizationDraft = useCallback((value: string) => {
+    try {
+      const data = JSON.parse(sessionStorage.getItem(ANSWER_OPTIMIZATION_KEY) || "null");
+      if (data) sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ ...data, pendingPrompt: value }));
+    } catch { /* Retain the input even if session storage is unavailable. */ }
+  }, []);
+  const clearOptimizationProject = useCallback(() => {
+    setSelectedOptimizationProject("");
+    try {
+      const data = JSON.parse(sessionStorage.getItem(ANSWER_OPTIMIZATION_KEY) || "null");
+      if (data) sessionStorage.setItem(ANSWER_OPTIMIZATION_KEY, JSON.stringify({ ...data, projectId: "" }));
+    } catch { /* The current selection remains valid for this session. */ }
+  }, []);
+  const handleSend = useCallback((content: string, fileIds?: string[], files?: import("@/types").ChatMessageFile[]) => {
+    if (!optimizationPending || currentConversationId !== null || optimizationSent.current) {
+      sendMessage(content, fileIds, files);
+      return;
+    }
+    // Never use an old question when the edited structured data no longer agrees.
+    const question = editedOptimizationQuestion(content);
+    optimizationSent.current = true;
+    sendMessage(content, fileIds, files, undefined, selectedOptimizationProject || undefined, question);
+  }, [currentConversationId, optimizationPending, selectedOptimizationProject, sendMessage]);
+
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -257,7 +290,13 @@ export function ChatContainer({
       isLoadingConversation={
         currentConversationId !== null && isConversationLoading && messages.length === 0
       }
-      sendMessage={sendMessage}
+      sendMessage={handleSend}
+      inputKey={currentConversationId ?? "new"}
+      showOptimizationScope={optimizationPending && currentConversationId === null}
+      initialMessage={optimizationPending && currentConversationId === null ? optimizationPrompt ?? undefined : undefined}
+      onDraftChange={optimizationPending && currentConversationId === null ? saveOptimizationDraft : undefined}
+      optimizationScope={optimizationPending && currentConversationId === null && selectedOptimizationProject ? (optimizationScope || "关联岗位") : undefined}
+      onClearOptimizationScope={clearOptimizationProject}
       model={model}
       onModelChange={setModel}
       onTemperatureChange={setTemperature}
@@ -281,6 +320,12 @@ export function ChatContainer({
 
 interface ChatUIProps {
   model: string | null;
+  initialMessage?: string;
+  inputKey: string;
+  showOptimizationScope?: boolean;
+  onDraftChange?: (message: string) => void;
+  optimizationScope?: string;
+  onClearOptimizationScope?: () => void;
   messages: import("@/types").ChatMessage[];
   isConnected: boolean;
   isProcessing: boolean;
@@ -309,6 +354,12 @@ interface ChatUIProps {
 }
 
 function ChatUI({
+  initialMessage,
+  inputKey,
+  showOptimizationScope,
+  onDraftChange,
+  optimizationScope,
+  onClearOptimizationScope,
   messages,
   isConnected,
   isProcessing,
@@ -376,7 +427,11 @@ function ChatUI({
           )}
           <div className="bg-card border-border focus-within:border-foreground/30 rounded-2xl border transition-colors">
             <div className="px-3 pt-3 sm:px-4 sm:pt-4">
+              {showOptimizationScope && <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><span>{tr("检索范围", "Search scope")}：{optimizationScope || tr("不限定岗位", "No specific role")}</span>{optimizationScope && <button type="button" title={tr("取消岗位检索关联；输入框中的岗位文字可自行修改。", "Remove the role filter; edit any role text in the message as needed.")} className="underline hover:text-foreground" onClick={onClearOptimizationScope}>{tr("取消岗位关联", "Unlink role")}</button>}</div>}
               <ChatInput
+                key={inputKey}
+                initialMessage={initialMessage}
+                onDraftChange={onDraftChange}
                 onSend={sendMessage}
                 disabled={
                   !isConnected ||

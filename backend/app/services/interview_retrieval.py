@@ -91,15 +91,41 @@ async def retrieve_evidence(
     return rank_evidence(query, candidates)
 
 
-async def retrieve_project_evidence(db, user_id: UUID, query: str, project_id: UUID | None, *, pinned_resume_id: UUID | None = None):
-    """Expand ranked project materials only from the freshly authorized candidate set."""
+async def retrieve_project_evidence(db, user_id: UUID, query: str, project_id: UUID | None, *, pinned_resume_id: UUID | None = None, budget_tokens: int, query_parts: list[str] | None = None, report: dict | None = None):
+    """Rank raw query windows and reserve paragraph coverage before full expansion."""
     from app.services.interview_evidence_assembly import assemble_project_evidence
+    from app.services.local_embeddings import split_query_text
     candidates = await collect_evidence(db, user_id, project_id, pinned_resume_id=pinned_resume_id, use_linked_resume=False, include_jd=False)
-    # Limit candidates before ranking: answers and review notes are not project sources.
     materials = [item for item in candidates if item['type'] == 'material']
-    if os.environ.get('NEXTROUND_VECTOR_SEARCH', '').lower() == 'true':
-        from app.services.vector_retrieval import rank_vectors
-        ranked = await rank_vectors(db, user_id, query, materials, limit=30, per_source=30, include_score=True)
-    else:
-        ranked = rank_evidence(query, materials, limit=30, per_source=30, include_score=True)
-    return assemble_project_evidence(ranked, materials)
+    candidate_limit = 20
+    parts = query_parts or [query]
+    queries = []
+    windows = []
+    for part_index, part in enumerate(parts):
+        position = 0
+        for window in split_query_text(part):
+            end = position + len(window)
+            if window:
+                queries.append(window)
+                windows.append({'part_index': part_index, 'start': position, 'end': end})
+            position = end
+    combined = {}
+    query_hits = {}
+    for query_index, part in enumerate(queries):
+        if os.environ.get('NEXTROUND_VECTOR_SEARCH', '').lower() == 'true':
+            from app.services.vector_retrieval import rank_vectors
+            ranked = await rank_vectors(db, user_id, part, materials, limit=candidate_limit, per_source=candidate_limit, include_score=True, allow_all=True)
+        else:
+            ranked = rank_evidence(part, materials, limit=candidate_limit, per_source=candidate_limit, include_score=True)
+        for rank, item in enumerate(ranked, 1):
+            key = (item['id'], item.get('start'), item.get('end'))
+            priority = (rank, query_index)
+            query_hits.setdefault(key, []).append({'query_index': query_index, 'rank': rank})
+            if key not in combined or priority < combined[key][0]:
+                combined[key] = (priority, item)
+    top = [item for _, item in sorted(combined.values(), key=lambda value: (value[0], str(value[1]['id']), value[1].get('start', 0)))[:candidate_limit]]
+    if report is not None:
+        report.update({'query_count': len(queries), 'query_windows': windows, 'candidate_chunks': len(top), 'candidate_chunk_sources': [
+            {'id': item['id'], 'start': item.get('start'), 'end': item.get('end'),
+             'query_hits': query_hits[(item['id'], item.get('start'), item.get('end'))]} for item in top]})
+    return assemble_project_evidence(top, materials, budget_tokens=budget_tokens, report=report)

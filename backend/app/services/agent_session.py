@@ -161,7 +161,10 @@ class AgentSession:
                 review_session_id=UUID(data["review_session_id"]) if data.get("review_session_id") else None,
                 optimization_question=data.get("optimization_question"),
                 history=history,
+                model_name=data.get("model") or None,
             )
+            if chat_input.context_budget:
+                await send_event(self.websocket, "context_budget", chat_input.context_budget)
             await send_event(self.websocket, "reference_sources", {"sources": chat_input.sources})
             assistant = get_agent(
                 model_name=data.get("model"),
@@ -180,8 +183,8 @@ class AgentSession:
                     final_output,
                     getattr(assistant, "model_name", None),
                     collected_tool_calls,
-                    reference_snapshot={"user_id": str(self.user.id), "sources": chat_input.sources}
-                    if chat_input.sources else None,
+                    reference_snapshot={"user_id": str(self.user.id), "sources": chat_input.sources, **({"context_budget": chat_input.context_budget} if chat_input.context_budget else {})}
+                    if chat_input.sources or chat_input.context_budget else None,
                 )
 
             if assistant_msg_id:

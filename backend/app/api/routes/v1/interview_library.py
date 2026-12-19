@@ -602,3 +602,9 @@ async def get_answer(question_id: UUID, answer_id: UUID, user: CurrentUser, db: 
 @router.patch("/questions/{question_id}/answers/{answer_id}", response_model=AnswerVersionRead)
 async def update_answer(question_id: UUID, answer_id: UUID, data: AnswerVersionUpdate, user: CurrentUser, db: DBSession):
     return await InterviewLibraryService(db).update_answer(user.id, question_id, answer_id, data)
+
+
+@router.delete("/questions/{question_id}/answers/{answer_id}")
+async def delete_answer(question_id: UUID, answer_id: UUID, user: CurrentUser, db: DBSession):
+    await InterviewLibraryService(db).delete_answer(user.id, question_id, answer_id)
+    return {"deleted": True}

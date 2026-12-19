@@ -54,6 +54,7 @@ async def main():
   original_rank=vec.rank_vectors
   async def rank(*args,**kwargs):
    captured['actual_query'] = args[2]
+   captured.setdefault('all_queries', []).append(args[2])
    capture={}
    def trace(frame,event,arg):
     if frame.f_code is original_rank.__code__ and event=='return':
@@ -106,7 +107,7 @@ async def main():
     if options.final_regression and number:
      anchor=ctx.project_task_anchor(None,message,history)
      if anchor:query=message[:250]+'\n'+anchor[0]+'\n'+anchor[1][:700]
-    captured.clear();chat=await ctx.build_chat_input(USER,UUID(int=0),message,project_id=None,review_session_id=None,optimization_question=question,history=history)
+    captured.clear();chat=await ctx.build_chat_input(USER,UUID(int=0),message,project_id=None,review_session_id=None,optimization_question=question,history=history,model_name='deepseek-flash')
     query=captured.get('actual_query',query)
     ranking=captured['ranking']; ranked=ranking.get('ranked') or []; selected=chat.sources
     model=agent.LangGraphAssistant(model_name='deepseek-flash',system_prompt=chat.system_prompt,max_tokens=chat.max_tokens);request_bodies.clear()
@@ -115,7 +116,7 @@ async def main():
     items=[]
     for i,(score,item) in enumerate(ranked,1):
      items.append({'rank':i,'score':score,'chunk_id':vec.content_key(item['text']),'type':item['type'],'id':item['id'],'title':item['title'],'text':item['text']})
-    runs.append({'round':number+1,'retrieval_query':{'actual_query':query[:1000],'query_before_limit':query,'limit':1000},'retrieved_chunks':{'candidate_count':captured['candidate_count'],'top_k':6,'ranked':items},'selected_evidence':selected,'final_context':chat.prompt,'model_requests':list(request_bodies),'history_source':'recorded real turns; round 3 user instruction is synthetic'})
+    runs.append({'round':number+1,'retrieval_query':{'actual_queries':captured.get('all_queries', []),'last_query':query},'retrieved_chunks':{'candidate_count':captured['candidate_count'],'ranked_last_query':items,'selection_report':chat.context_budget},'selected_evidence':selected,'final_context':chat.prompt,'model_requests':list(request_bodies),'history_source':'recorded real turns; round 3 user instruction is synthetic'})
   await db.rollback()
  await engine.dispose()
  print(json.dumps({'runs':runs,'metadata':{'mode':'offline_mock_http_transport','db':'read only repeatable read','embeddings':'cached local vectors; query local','index':'in-memory, no persistence','conversation_history':'real saved history; fresh temporary LangGraph per round','model':'deepseek-flash','http_headers':'not captured','http_network':'mock transport only','limit':'current database and current code; not a historical replay'}},ensure_ascii=False))

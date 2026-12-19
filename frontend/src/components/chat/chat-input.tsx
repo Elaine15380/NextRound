@@ -19,6 +19,8 @@ import { useLanguage } from "@/lib/ui-language";
 interface ChatInputProps {
   onSend: (message: string, fileIds?: string[], files?: FileUploadResponse[]) => void;
   disabled?: boolean;
+  initialMessage?: string;
+  onDraftChange?: (message: string) => void;
   isProcessing?: boolean;
   /** When set, a stop control replaces the send button while processing. */
   onStop?: () => void;
@@ -30,6 +32,8 @@ interface ChatInputProps {
 
 export function ChatInput({
   onSend,
+  initialMessage,
+  onDraftChange,
   disabled,
   isProcessing,
   onStop,
@@ -37,7 +41,9 @@ export function ChatInput({
   commands,
 }: ChatInputProps) {
   const tr = useLanguage();
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage ?? "");
+  const initializedPrefill = useRef(false);
+  useEffect(() => { if (initialMessage !== undefined && !initializedPrefill.current) { initializedPrefill.current = true; setMessage(initialMessage); } }, [initialMessage]);
   const [attachedFiles, setAttachedFiles] = useState<FileUploadResponse[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -337,7 +343,7 @@ export function ChatInput({
         <textarea
           ref={textareaRef}
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => { setMessage(e.target.value); onDraftChange?.(e.target.value); }}
           onKeyDown={handleKeyDown}
           placeholder={tr("输入消息…", "Type a message...")}
           disabled={disabled}

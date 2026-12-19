@@ -293,3 +293,8 @@ class InterviewLibraryService:
         if data.project_id is not None:
             await self.require_owned(InterviewProject, user_id, data.project_id)
         return await repo.update(self.db, answer, data.model_dump())
+
+    async def delete_answer(self, user_id: UUID, question_id: UUID, answer_id: UUID):
+        answer = await self.get_answer(user_id, question_id, answer_id)
+        await self.db.delete(answer)
+        await self.db.flush()

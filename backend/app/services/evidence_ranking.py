@@ -12,14 +12,17 @@ def rank_evidence(query: str, candidates: list[dict], limit: int = 6, per_source
     ranked = []
     for candidate in candidates:
         # Split at paragraphs, preserving bounded excerpts and their source labels.
-        for paragraph in re.split(r"\n+", candidate["text"]):
+        for match in re.finditer(r"[^\n]+", candidate["text"]):
+            paragraph = match.group()
             for offset in range(0, len(paragraph), 600):
-                excerpt = paragraph[offset:offset + 600].strip()
+                raw = paragraph[offset:offset + 600]
+                excerpt = raw.strip()
+                start = match.start() + offset + len(raw) - len(raw.lstrip())
                 body_overlap = len(query_terms & terms(excerpt))
                 title_overlap = len(query_terms & terms(candidate.get("title", ""))) if candidate["type"] == "material" else 0
                 score = body_overlap + min(title_overlap, 6) * 0.8 - (3 if len(excerpt) < 20 else 0)
                 if body_overlap or title_overlap:
-                    ranked.append((score, {**candidate, "text": excerpt}))
+                    ranked.append((score, {**candidate, "text": excerpt, "start": start, "end": start + len(excerpt)}))
     ranked.sort(key=lambda item: item[0], reverse=True)
     # Avoid filling the context with many passages from a single document.
     results, counts = [], {}

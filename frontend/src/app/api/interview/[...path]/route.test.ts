@@ -3,7 +3,21 @@ import { NextRequest } from "next/server";
 
 const backendFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server-api", () => ({ backendFetch, BackendApiError: class extends Error {} }));
-import { GET, POST, PUT } from "./route";
+import { DELETE, GET, POST, PUT } from "./route";
+
+it("仅代理已登录用户的回答版本删除请求", async () => {
+  const id = "12345678-1234-1234-1234-123456789012";
+  const path = ["questions", id, "answers", id];
+  const url = `http://localhost/api/interview/${path.join("/")}`;
+  const anonymous = new NextRequest(url, { method: "DELETE" });
+  expect((await DELETE(anonymous, { params: Promise.resolve({ path }) })).status).toBe(401);
+  backendFetch.mockResolvedValue({ deleted: true });
+  const request = new NextRequest(url, { method: "DELETE", headers: { cookie: "access_token=test" } });
+  expect((await DELETE(request, { params: Promise.resolve({ path }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenCalledWith(`/api/v1/interview-library/${path.join("/")}`, expect.objectContaining({ method: "DELETE", headers: { Authorization: "Bearer test" } }));
+  const other = new NextRequest(`http://localhost/api/interview/questions/${id}`, { method: "DELETE", headers: { cookie: "access_token=test" } });
+  expect((await DELETE(other, { params: Promise.resolve({ path: ["questions", id] }) })).status).toBe(404);
+});
 
 it("岗位图片使用授权的原始字节与必须校验的私有缓存", async () => {
   const id = "12345678-1234-1234-1234-123456789012";

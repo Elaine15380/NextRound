@@ -50,3 +50,10 @@ export const GET = proxy;
 export const POST = proxy;
 export const PUT = proxy;
 export const PATCH = proxy;
+export async function DELETE(request: NextRequest, context: Context) {
+  const { path } = await context.params;
+  if (!/^questions\/[0-9a-fA-F-]{36}\/answers\/[0-9a-fA-F-]{36}$/.test(path.join("/"))) {
+    return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  }
+  return proxy(request, context);
+}

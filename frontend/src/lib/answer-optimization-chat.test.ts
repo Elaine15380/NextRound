@@ -1,9 +1,14 @@
-import { expect, it } from "vitest";
-import { buildAnswerOptimizationPrompt } from "./answer-optimization-chat";
+import { describe, expect, it } from "vitest";
+import { editedOptimizationQuestion } from "./answer-optimization-chat";
 
-it("优化请求带入真实问题和回答，并要求不编造细节", () => {
-  const prompt = buildAnswerOptimizationPrompt({ questionId: "q", question: "项目难点？", answer: "时间紧张", versionTitle: "基础版", selectedAnswerId: "", projectId: "", company: "", position: "", jobDescription: "", dirty: true });
-  expect(prompt).toContain("项目难点？");
-  expect(prompt).toContain("时间紧张");
-  expect(prompt).toContain("不要添加未确认");
+describe("edited optimization input", () => {
+  it("uses the edited question when further instructions follow the JSON", () => {
+    const input = '请帮我优化下面的面试回答\n{"问题":"新问题","回答":"包含 } 和 \\\"引号\\\""}\n请更自然。';
+    expect(editedOptimizationQuestion(input)).toBe("新问题");
+  });
+
+  it("does not reuse an earlier question when the input is free-form or invalid", () => {
+    expect(editedOptimizationQuestion("请回答另一个问题")).toBeUndefined();
+    expect(editedOptimizationQuestion('请求\n{"问题":')).toBeUndefined();
+  });
 });

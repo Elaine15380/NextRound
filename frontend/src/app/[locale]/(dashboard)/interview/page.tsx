@@ -15,6 +15,7 @@ import {
   Plus,
   Pencil,
   Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { QuestionDocument, documentPaper, documentSurface, questionTagStyle } from "@/components/dashboard/question-document";
@@ -324,11 +325,11 @@ export default function InterviewPage() {
           if (active) {
             setAnswers(items);
             if (!restored) {
-              const base = items.find((item) => !item.project_id && item.title === "基础版");
+              const base = items.find((item) => !item.project_id && item.title === "基础版") || items[0];
               setSelectedAnswerId(base?.id || "");
               setDraft(base?.content || "");
-              setVersionTitle("基础版");
-              setProjectId("");
+              setVersionTitle(base?.title || "基础版");
+              setProjectId(base?.project_id || "");
               setAnswerDirty(false);
             }
           }
@@ -439,8 +440,8 @@ export default function InterviewPage() {
   }
   const selectQuestion = useCallback((id: string, outlineTag?: string) => {
     if (id === questionId) {
-      const base = answers.find((item) => !item.project_id && item.title === "基础版");
-      setSelectedAnswerId(base?.id || ""); setDraft(base?.content || ""); setVersionTitle("基础版"); setProjectId(""); setAnswerDirty(false); setVersionSettingsOpen(false); setEditingQuestion(true); return;
+      const base = answers.find((item) => !item.project_id && item.title === "基础版") || answers[0];
+      setSelectedAnswerId(base?.id || ""); setDraft(base?.content || ""); setVersionTitle(base?.title || "基础版"); setProjectId(base?.project_id || ""); setAnswerDirty(false); setVersionSettingsOpen(false); setEditingQuestion(true); return;
     }
     if ((answerDirty || (editingTitle && questionTitle !== question?.content)) && !window.confirm(tr("当前问题或回答有未保存的修改，确定切换问题吗？", "You have unsaved changes. Switch questions?"))) return;
     if (outlineTag !== undefined && !filteredQuestions.some((item) => item.id === id)) setTagFilter(outlineTag);
@@ -1055,7 +1056,7 @@ export default function InterviewPage() {
                           </section>
                           <div className="flex flex-wrap gap-2" aria-label={tr("回答版本", "Answer versions")}>{answers.map((a) => <button key={a.id} className={`${secondary} ${selectedAnswerId === a.id ? "border-foreground bg-muted font-semibold" : ""}`} aria-pressed={selectedAnswerId === a.id} onClick={() => { if (answerDirty && !window.confirm(tr("当前回答有未保存的修改，确定切换版本吗？", "You have unsaved changes. Switch versions?"))) return; setAnswerDirty(false); setDraft(a.content); setVersionTitle(a.title); setSelectedAnswerId(a.id); selectProjectContext(a.project_id || ""); setVersionSettingsOpen(false); }}>{a.title === "基础版" && !a.project_id ? tr("基础版", "Base version") : a.title}{a.project_id ? ` · ${projects.find((p) => p.id === a.project_id)?.company || "关联岗位"}` : a.title === "基础版" ? "" : tr(" · 基础版", " · Base version")}</button>)}<button className={secondary} disabled={answersLoading || answersFailed} aria-pressed={!selectedAnswerId && versionTitle === "新版本"} onClick={() => { if (answerDirty && !window.confirm(tr("当前回答有未保存的修改，确定新建版本吗？", "You have unsaved changes. Create a new version?"))) return; setSelectedAnswerId(""); setVersionTitle("新版本"); selectProjectContext(""); setVersionSettingsOpen(true); setAnswerDirty(true); }}>{tr("＋ 新建版本", "+ New version")}</button></div>
                           <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{versionTitle === "基础版" ? tr("基础版", "Base version") : versionTitle} · {projectId ? (projects.find((p) => p.id === projectId) ? `${projects.find((p) => p.id === projectId)?.company} · ${projects.find((p) => p.id === projectId)?.position}` : tr("关联岗位", "Linked role")) : tr("不关联岗位", "No linked role")}</span><button type="button" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-expanded={versionSettingsOpen} onClick={() => setVersionSettingsOpen((open) => !open)}>{versionSettingsOpen ? tr("收起", "Collapse") : tr("修改", "Edit")}</button></div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{versionTitle === "基础版" ? tr("基础版", "Base version") : versionTitle} · {projectId ? (projects.find((p) => p.id === projectId) ? `${projects.find((p) => p.id === projectId)?.company} · ${projects.find((p) => p.id === projectId)?.position}` : tr("关联岗位", "Linked role")) : tr("不关联岗位", "No linked role")}</span><div className="flex items-center gap-1"><button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} title={versionSettingsOpen ? tr("收起版本设置", "Collapse version settings") : tr("修改版本信息", "Edit version details")} aria-expanded={versionSettingsOpen} onClick={() => setVersionSettingsOpen((open) => !open)}><Pencil size={17} aria-hidden="true" /></button>{selectedAnswerId && <button type="button" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50" aria-label={tr("删除版本", "Delete version")} title={tr("删除版本", "Delete version")} disabled={busy || answersLoading || answersFailed} onClick={() => { const current = answers.find((item) => item.id === selectedAnswerId); if (!current) return; const warning = answerDirty ? tr("\n当前未保存的修改也将丢失。", "\nUnsaved changes will also be lost.") : ""; if (!window.confirm(tr(`确定删除“${current.title}”版本吗？删除后无法恢复。${warning}`, `Delete version “${current.title}”? This cannot be undone.${warning}`))) return; void run(async () => { await apiClient.delete(`/interview/questions/${question.id}/answers/${current.id}`); const remaining = answers.filter((item) => item.id !== current.id); const next = remaining.find((item) => !item.project_id && item.title === "基础版") || remaining[0]; setAnswers(remaining); setSelectedAnswerId(next?.id || ""); setDraft(next?.content || ""); setVersionTitle(next?.title || "基础版"); selectProjectContext(next?.project_id || ""); setAnswerDirty(false); setVersionSettingsOpen(false); try { sessionStorage.removeItem(`${ANSWER_DRAFT_KEY}:${question.id}`); } catch {} await loadLibraryAnswers(); if (current.project_id) setProjectAnswers(await all<Answer>(`/interview/projects/${current.project_id}/answers`)); }, ""); }}><Trash2 size={17} aria-hidden="true" /></button>}</div></div>
                             {versionSettingsOpen && <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{tr("版本名称", "Version name")}<input className={`${input} mt-1`} maxLength={255} value={versionTitle} onChange={(e) => { setVersionTitle(e.target.value); setAnswerDirty(true); }} /></label><label className="block text-sm">{tr("关联岗位", "Linked role")}<select className={`${input} mt-1`} value={projectId} onChange={(e) => { selectProjectContext(e.target.value); setAnswerDirty(true); }}><option value="">{tr("不关联岗位", "No linked role")}</option>{projects.map((p) => <option value={p.id} key={p.id}>{p.company} · {p.position}</option>)}</select></label></div>}
                             <div className="space-y-2">{!answersLoading && !answersFailed && <AnswerEditor key={`${question.id}:${selectedAnswerId || "new"}`} value={draft} onChange={(value) => { setDraft(value); setAnswerDirty(true); }} />}{draft.length > 20000 && <p role="alert" className="text-xs text-destructive">{tr("回答不能超过 20000 字，请缩短后保存。", "Answers must be no more than 20,000 characters.")}</p>}</div>
                             {answersLoading && <p role="status" className="text-xs text-muted-foreground">{tr("正在读取回答版本…", "Loading answer versions…")}</p>}

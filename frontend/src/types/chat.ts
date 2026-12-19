@@ -20,6 +20,7 @@ export interface ReferenceSource {
   id: string;
   title: string;
   text?: string;
+  content_scope?: "full" | "paragraph";
 }
 
 export interface ChatMessage {
@@ -126,6 +127,7 @@ export interface ChartSpec {
 }
 
 export type WSEventType =
+  | "context_budget"
   | "reference_sources"
   | "user_prompt"
   | "user_prompt_processed"

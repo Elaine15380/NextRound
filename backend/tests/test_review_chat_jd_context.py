@@ -26,7 +26,8 @@ class ReviewChatContextTest(unittest.IsolatedAsyncioTestCase):
     def test_optimization_query_uses_answer_without_followup_or_untrusted_prompt(self):
         message = '固定提示\n{"问题":"项目介绍？","回答":"库存盘点流程","公司":"示例"}'
         self.assertIn("库存盘点流程", optimization_query("项目介绍？", message))
-        self.assertEqual(optimization_query("另一个问题", message), "另一个问题")
+        self.assertIn("项目介绍？", optimization_query("另一个问题", message))
+        self.assertIn("库存盘点流程", optimization_query("另一个问题", message))
     async def test_review_pins_resume_and_only_passes_source_label_to_client(self):
         user_id, conversation_id, record_id, project_id, resume_id = [uuid4() for _ in range(5)]
         conversation = SimpleNamespace(user_id=user_id, interview_context=None)

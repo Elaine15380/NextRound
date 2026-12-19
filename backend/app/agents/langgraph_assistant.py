@@ -13,7 +13,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import ToolNode
 
-from app.agents.prompts import DEFAULT_SYSTEM_PROMPT
+from app.agents.interview_optimization_prompts import P1_SYSTEM
 from app.agents.utils import get_current_datetime
 from app.core.config import settings
 
@@ -65,7 +65,7 @@ class LangGraphAssistant:
             if thinking_effort is not None
             else (settings.AI_THINKING_EFFORT if settings.AI_THINKING_ENABLED else None)
         )
-        self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+        self.system_prompt = system_prompt or P1_SYSTEM
         self._model = self._create_model()
         self._graph = None
         self._checkpointer = MemorySaver()

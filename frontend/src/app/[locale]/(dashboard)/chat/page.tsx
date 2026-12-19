@@ -40,9 +40,10 @@ export default function ChatPage() {
         {optimizationError && <p role="alert" className="p-4 text-sm text-destructive">{optimizationError}</p>}
         <ChatContainer
           reviewSessionId={reviewSession}
-          optimizationPrompt={optimization ? buildAnswerOptimizationPrompt(optimization) : null}
+          optimizationPrompt={optimization ? (optimization.pendingPrompt ?? buildAnswerOptimizationPrompt(optimization)) : null}
           optimizationProjectId={optimization?.projectId}
           optimizationQuestion={optimization?.question}
+          optimizationScope={optimization?.projectId ? `${optimization.company || ""} ${optimization.position || ""}`.trim() : ""}
         />
       </div>
     </div>
