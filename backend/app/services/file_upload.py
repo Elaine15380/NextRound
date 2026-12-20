@@ -11,7 +11,6 @@ from app.db.models.chat_file import ChatFile
 from app.repositories import chat_file as chat_file_repo
 from app.services.file_storage import (
     ALLOWED_MIME_TYPES,
-    MAX_UPLOAD_SIZE,
     classify_file,
     get_file_storage,
 )
@@ -23,7 +22,6 @@ class FileUploadService:
     """Service for file upload validation, parsing, and persistence."""
 
     ALLOWED_MIME_TYPES = ALLOWED_MIME_TYPES
-    MAX_UPLOAD_SIZE = MAX_UPLOAD_SIZE
 
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -37,8 +35,6 @@ class FileUploadService:
         """
         if content_type not in ALLOWED_MIME_TYPES:
             return False, f"File type '{content_type}' is not supported."
-        if size > MAX_UPLOAD_SIZE:
-            return False, f"File too large. Maximum size is {MAX_UPLOAD_SIZE // (1024 * 1024)}MB."
         return True, None
 
     @staticmethod

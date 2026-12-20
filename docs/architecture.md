@@ -190,4 +190,4 @@ and `parsed_content` (extracted text). Only the file owner can access their file
 
 ### Size Limits
 
-Maximum upload size is controlled by `MAX_UPLOAD_SIZE_MB` (default 50MB).
+The application does not impose a fixed upload size limit; available memory, storage, and infrastructure limits still apply.

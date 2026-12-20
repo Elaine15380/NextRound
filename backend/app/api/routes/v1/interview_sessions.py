@@ -13,7 +13,7 @@ from app.api.routes.v1.interview_review import get_review_model
 from app.core.exceptions import AppException
 from app.schemas.interview_session import ConfirmedPairToLibrary, ConfirmPairs, PairQuestionLinkUpdate, PairQuestionMatches, SessionCreate, SessionRead, SessionHistoryRead
 from app.services.interview_session import InterviewSessionService
-from app.services.interview_document import MAX_DOCUMENT_BYTES, extract_interview_document
+from app.services.interview_document import extract_interview_document
 
 router = APIRouter(prefix="/interview-sessions", tags=["interview-sessions"])
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class ParsedDocument(BaseModel):
 
 @router.post("/parse-document", response_model=ParsedDocument)
 async def parse_document(user: CurrentUser, file: UploadFile = File(...)):
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    data = await file.read()
     content = await run_in_threadpool(extract_interview_document, data, file.filename or "")
     return ParsedDocument(text=content, message="请检查并修正提取结果后再用于准备或复盘；OCR 与复杂排版可能出现遗漏或错误。")
 

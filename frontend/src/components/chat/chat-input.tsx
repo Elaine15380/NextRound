@@ -6,7 +6,7 @@ import { Send, Mic, MicOff, Paperclip, X, FileText, Upload } from "lucide-react"
 import Image from "next/image";
 import { toast } from "sonner";
 import { uploadFile, getFileUrl, type FileUploadResponse } from "@/lib/file-api";
-import { getErrorMessage, MAX_UPLOAD_SIZE_MB } from "@/lib/utils";
+import { getErrorMessage } from "@/lib/utils";
 import {
   BUILTIN_COMMANDS,
   searchCommands,
@@ -209,11 +209,6 @@ export function ChatInput({
   const uploadFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
     for (const file of files) {
-      if (file.size > MAX_UPLOAD_SIZE_MB * 1024 * 1024) {
-        toast.error(`${file.name}: ${tr(`文件过大，最大 ${MAX_UPLOAD_SIZE_MB} MB。`, `File too large. Maximum ${MAX_UPLOAD_SIZE_MB} MB.`)}`);
-        continue;
-      }
-
       setIsUploading(true);
       try {
         const result = await uploadFile(file);

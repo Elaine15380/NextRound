@@ -104,7 +104,6 @@ export function QuestionLibraryTools({ onChanged, search, availableTags = [] }: 
   const tagList = () => [...new Set(tags.split(/[,，\n]/).map((tag) => tag.trim().replace(/^#+/, "")).filter(Boolean))];
 
   async function upload(file: File) {
-    if (file.size > 10 * 1024 * 1024) { setError(tr("文件不能超过 10 MB。", "Files cannot exceed 10 MB.")); return; }
     setBusy(true); setError(""); setMessage("");
     try {
       let text: string;

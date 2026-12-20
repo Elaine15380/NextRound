@@ -42,7 +42,6 @@ export function ResumeLibrary({ projects }: { projects: Project[] }) {
   }, [selected, selectedProjects, tr]);
 
   async function upload(file: File) {
-    if (file.size > 10 * 1024 * 1024) { setError(tr("文件不能超过 10 MB。", "Files cannot exceed 10 MB.")); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const form = new FormData(); form.set("file", file); form.set("title", file.name.replace(/\.[^.]+$/, "") || file.name);

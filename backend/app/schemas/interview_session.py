@@ -15,7 +15,7 @@ class SessionCreate(InputModel):
     project_id: UUID
     round_id: UUID | None = None
     title: str = Field(min_length=1, max_length=255)
-    raw_transcript: str = Field(min_length=1, max_length=20000)
+    raw_transcript: str = Field(min_length=1)
 
     @field_validator("raw_transcript")
     @classmethod

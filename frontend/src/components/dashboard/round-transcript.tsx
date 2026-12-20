@@ -78,7 +78,6 @@ export function RoundTranscript({ projectId, roundId, roundName, session, ensure
       let current = session;
       if (!current) {
         if (!file) throw new Error(tr("请先上传面试文字文件。", "Upload the interview transcript first."));
-        if (file.size > 10 * 1024 * 1024) throw new Error(tr("文件不能超过 10 MB。", "Files cannot exceed 10 MB."));
         const form = new FormData(); form.set("file", file);
         const parsed = await apiClient.post<{ text: string }>("/interview/sessions/parse-document", form);
         current = await apiClient.post<RoundSession>("/interview/sessions", { project_id: projectId, round_id: roundId, title: `${roundName}复盘`, raw_transcript: parsed.text });
@@ -117,8 +116,8 @@ export function RoundTranscript({ projectId, roundId, roundName, session, ensure
       {file && <span className="text-xs text-muted-foreground">{file.name}</span>}
       <p className="flex-[1_1_16rem] text-xs text-muted-foreground">
         {onOpenReview
-          ? tr("支持已转写的 Word、TXT、PDF 和图片（最大 10 MB）。确认问答后可复盘，整理与复盘可能产生费用。", "Upload a transcript as Word, TXT, PDF or an image (up to 10 MB). Confirm the Q&A before reviewing. AI processing may incur charges.")
-          : tr("支持已转写的 Word、TXT、PDF 和图片（最大 10 MB）。整理问答可能产生费用。", "Upload a transcript as Word, TXT, PDF or an image (up to 10 MB). Organizing Q&A may incur charges.")}
+          ? tr("支持已转写的 Word、TXT、PDF 和图片。确认问答后可复盘，整理与复盘可能产生费用。", "Upload a transcript as Word, TXT, PDF or an image. Confirm the Q&A before reviewing. AI processing may incur charges.")
+          : tr("支持已转写的 Word、TXT、PDF 和图片。整理问答可能产生费用。", "Upload a transcript as Word, TXT, PDF or an image. Organizing Q&A may incur charges.")}
       </p>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
         <button

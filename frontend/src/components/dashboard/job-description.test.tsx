@@ -28,6 +28,17 @@ it("上传图片只暂存原图，不识别或改变已有文字", () => {
   expect(screen.queryByAltText("待保存的 JD 图片：jd.png")).not.toBeInTheDocument();
 });
 
+it("可一次添加超过五张图片，包括大于 10 MB 的图片", () => {
+  render(<Field />);
+  const files = Array.from({ length: 6 }, (_, index) => new File(
+    [index === 0 ? new Uint8Array(10 * 1024 * 1024 + 1) : "image"],
+    `jd-${index}.png`, { type: "image/png" },
+  ));
+  fireEvent.change(screen.getByLabelText("上传 JD 图片"), { target: { files } });
+  expect(screen.getAllByRole("button", { name: "移除待保存图片" })).toHaveLength(6);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("粘贴截图暂存为图片，普通文字粘贴不被拦截", () => {
   render(<Field />);
   const input = screen.getByLabelText("岗位描述（文字可选）");

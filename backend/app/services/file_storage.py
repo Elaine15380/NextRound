@@ -36,7 +36,6 @@ ALLOWED_MIME_TYPES = {
 
 IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 
-MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10MB
 
 
 def classify_file(mime_type: str, filename: str) -> str:

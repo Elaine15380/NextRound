@@ -75,7 +75,6 @@ export function ProjectMaterials({ projects }: { projects: Project[] }) {
     return checked ? [...new Set([...selectedIds, ...availableIds])] : selectedIds.filter((id) => !availableIds.includes(id));
   }
   async function upload(file: File) {
-    if (file.size > 10 * 1024 * 1024) { setError(tr("文件不能超过 10 MB。", "Files cannot exceed 10 MB.")); return; }
     if (!await save()) return;
     setBusy(true); setError("");
     try {
@@ -92,7 +91,6 @@ export function ProjectMaterials({ projects }: { projects: Project[] }) {
   }
   async function replaceFile(file: File) {
     if (!selected || !await save()) return;
-    if (file.size > 10 * 1024 * 1024) { setError(tr("文件不能超过 10 MB。", "Files cannot exceed 10 MB.")); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const form = new FormData(); form.append("file", file);

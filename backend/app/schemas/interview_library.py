@@ -20,14 +20,14 @@ class ProjectCreate(InputModel):
     resume_id: UUID | None = None
     company: str = Field(min_length=1, max_length=255)
     position: str = Field(min_length=1, max_length=255)
-    job_description: str = Field(min_length=1, max_length=20000)
+    job_description: str = Field(min_length=1)
 
 
 class ProjectWithImagesCreate(InputModel):
     resume_id: UUID | None = None
     company: str = Field(min_length=1, max_length=255)
     position: str = Field(min_length=1, max_length=255)
-    job_description: str = Field(default="", max_length=20000)
+    job_description: str = Field(default="")
 
 
 class UpdateModel(InputModel):
@@ -42,7 +42,7 @@ class UpdateModel(InputModel):
 class ProjectUpdate(UpdateModel):
     company: str | None = Field(default=None, min_length=1, max_length=255)
     position: str | None = Field(default=None, min_length=1, max_length=255)
-    job_description: str | None = Field(default=None, min_length=1, max_length=20000)
+    job_description: str | None = Field(default=None, min_length=1)
 
 
 class TagModel(InputModel):
@@ -161,7 +161,7 @@ class ResumeRead(ReadModel):
 class ResumeUpdate(InputModel):
     project_ids: list[UUID] | None = Field(default=None, max_length=1000)
     title: str = Field(min_length=1, max_length=255)
-    content: str = Field(min_length=1, max_length=20000)
+    content: str = Field(min_length=1)
     project_id: UUID | None = None
 
 

@@ -5,17 +5,17 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 from xml.etree import ElementTree
 
+from PIL import Image
+
 from app.core.exceptions import AppException, BadRequestError
 
-MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
-MAX_XML_BYTES = 20 * 1024 * 1024
-MAX_TEXT_CHARS = 20000
-MAX_OCR_PIXELS = 20_000_000
-MAX_PDF_PAGES = 20
-MAX_OCR_PAGES = 5
+# Image size is not capped; supported formats are still validated.
+Image.MAX_IMAGE_PIXELS = None
+
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
@@ -30,11 +30,9 @@ def _ocr_image(data: bytes) -> str:
     if executable is None:
         raise OcrUnavailable()
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import UnidentifiedImageError
 
         with Image.open(io.BytesIO(data)) as image:
-            if image.width * image.height > MAX_OCR_PIXELS:
-                raise BadRequestError(message="图片尺寸过大，请缩小后重试")
             if image.format not in ("PNG", "JPEG", "WEBP", "GIF"):
                 raise BadRequestError(message="不支持此图片格式")
             # Always send a decoded PNG to Tesseract; do not write the image to disk.
@@ -57,9 +55,7 @@ def _ocr_image(data: bytes) -> str:
         raise BadRequestError(message="无法读取图片，请检查图片格式和尺寸") from exc
 
 
-def extract_interview_document(data: bytes, filename: str, max_text_chars: int = MAX_TEXT_CHARS) -> str:
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise BadRequestError(message="文件超过 10 MB")
+def extract_interview_document(data: bytes, filename: str) -> str:
     if filename.lower().endswith(".csv"):
         try:
             try:
@@ -67,18 +63,13 @@ def extract_interview_document(data: bytes, filename: str, max_text_chars: int =
             except UnicodeDecodeError:
                 text = data.decode("gb18030")
             lines = []
-            length = 0
-            for row_number, row in enumerate(csv.reader(io.StringIO(text, newline=""), strict=True), 1):
-                if row_number > 10000 or len(row) > 200:
-                    raise BadRequestError(message="CSV 表格过大，请拆分文件后重试")
+            csv.field_size_limit(sys.maxsize)
+            for row in csv.reader(io.StringIO(text, newline=""), strict=True):
                 values = [value.replace("\r", " ").replace("\n", " ").replace("\t", " ") for value in row]
                 while values and not values[-1].strip():
                     values.pop()
                 if values and any(value.strip() for value in values):
                     line = "\t".join(values)
-                    length += len(line) + (1 if lines else 0)
-                    if length > max_text_chars:
-                        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
                     lines.append(line)
             content = "\n".join(lines)
         except (UnicodeDecodeError, csv.Error) as exc:
@@ -95,31 +86,18 @@ def extract_interview_document(data: bytes, filename: str, max_text_chars: int =
             with pymupdf.open(stream=data, filetype="pdf") as document:
                 if document.needs_pass:
                     raise BadRequestError(message="不支持加密的 PDF 文件")
-                if len(document) > MAX_PDF_PAGES:
-                    raise BadRequestError(message="PDF 超过 20 页，请拆分后导入")
                 pages = []
-                length = 0
-                ocr_pages = 0
                 for page in document:
                     text = page.get_text("text")
                     # Scanned pages may contain a tiny text layer (e.g. a page number).
                     needs_ocr = not text.strip() or (len(text.strip()) < 30 and bool(page.get_images(full=True)))
                     if needs_ocr:
-                        ocr_pages += 1
-                        if ocr_pages > MAX_OCR_PAGES:
-                            raise BadRequestError(message="需要 OCR 的 PDF 页面超过 5 页，请拆分后导入")
-                        # Bound rasterization before creating the image in memory.
-                        if page.rect.width * page.rect.height * 4 > MAX_OCR_PIXELS:
-                            raise BadRequestError(message="PDF 页面尺寸过大，请缩小后重试")
                         pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
                         ocr_text = _ocr_image(pixmap.tobytes("png"))
                         if not ocr_text and not text.strip():
                             raise BadRequestError(message="PDF 页面未识别到文字，请检查文件或手动输入")
                         if ocr_text:
                             text = f"{text.strip()}\n{ocr_text}" if text.strip() else ocr_text
-                    length += len(text)
-                    if length > max_text_chars:
-                        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
                     pages.append(text)
                 content = "\n".join(pages)
         except ImportError as exc:
@@ -136,8 +114,6 @@ def extract_interview_document(data: bytes, filename: str, max_text_chars: int =
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 info = archive.getinfo("word/document.xml")
-                if info.file_size > MAX_XML_BYTES:
-                    raise BadRequestError(message="Word 文档内容过大")
                 xml = archive.read(info)
             if b"\x00" in xml or b"<!DOCTYPE" in xml.upper() or b"<!ENTITY" in xml.upper():
                 raise BadRequestError(message="Word 文档格式不受支持")
@@ -163,6 +139,4 @@ def extract_interview_document(data: bytes, filename: str, max_text_chars: int =
     content = content.strip()
     if not content:
         raise BadRequestError(message="未提取到文字，请检查文件内容")
-    if len(content) > max_text_chars:
-        raise BadRequestError(message=f"提取的文本超过 {max_text_chars} 字，请拆分后导入")
     return content

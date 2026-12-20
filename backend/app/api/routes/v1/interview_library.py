@@ -24,7 +24,7 @@ from app.schemas.interview_library import AnswerVersionUpdate, answer_version_ti
 from app.schemas.interview_sources import ConfirmSearchQuestion, QuestionSourceRead, SearchRunRead
 from app.services.interview_library import InterviewLibraryService
 from app.repositories import interview_library as library_repo
-from app.services.interview_document import MAX_DOCUMENT_BYTES, MAX_TEXT_CHARS, extract_interview_document
+from app.services.interview_document import extract_interview_document
 from starlette.concurrency import run_in_threadpool
 from app.services.interview_search import search_interview_sources
 from app.services.interview_search_records import InterviewSearchRecords
@@ -211,8 +211,8 @@ async def create_material(user: CurrentUser, db: DBSession, file: UploadFile = F
     filename = PurePath((file.filename or "").replace("\\", "/")).name
     if not filename or len(filename) > 255:
         raise HTTPException(status_code=422, detail="文件名无效")
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
-    content = await run_in_threadpool(extract_interview_document, data, filename, 30000)
+    data = await file.read()
+    content = await run_in_threadpool(extract_interview_document, data, filename)
     item = InterviewMaterial(user_id=user.id, title=PurePath(filename).stem[:255], filename=filename, content=content, file_data=data, resume_ids=[], project_ids=[])
     db.add(item)
     await db.flush()
@@ -226,8 +226,8 @@ async def replace_material_file(material_id: UUID, user: CurrentUser, db: DBSess
     filename = PurePath((file.filename or "").replace("\\", "/")).name
     if not filename or len(filename) > 255:
         raise HTTPException(status_code=422, detail="文件名无效")
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
-    content = await run_in_threadpool(extract_interview_document, data, filename, 30000)
+    data = await file.read()
+    content = await run_in_threadpool(extract_interview_document, data, filename)
     item.filename, item.title = filename, PurePath(filename).stem[:255]
     item.content, item.file_data = content, data
     item.source_type, item.source_ref = None, None
@@ -312,8 +312,8 @@ async def list_resumes(user: CurrentUser, db: DBSession, skip: int = Query(0, ge
 
 
 @router.post("/resumes", response_model=ResumeRead, status_code=status.HTTP_201_CREATED)
-async def create_resume(user: CurrentUser, db: DBSession, file: UploadFile = File(...), title: str = Form(..., min_length=1, max_length=255), content: str | None = Form(None, min_length=1, max_length=20000), project_id: UUID | None = Form(None)):
-    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+async def create_resume(user: CurrentUser, db: DBSession, file: UploadFile = File(...), title: str = Form(..., min_length=1, max_length=255), content: str | None = Form(None, min_length=1), project_id: UUID | None = Form(None)):
+    data = await file.read()
     filename = PurePath((file.filename or "").replace("\\", "/")).name
     if not filename or len(filename) > 255 or not title.strip() or (content is not None and not content.strip()):
         raise HTTPException(status_code=422, detail="请填写简历名称和内容。")
@@ -350,19 +350,17 @@ async def update_fact(fact_id: UUID, data: FactUpdate, user: CurrentUser, db: DB
 async def validate_jd_images(files: list[UploadFile]) -> list[dict]:
     from PIL import Image, UnidentifiedImageError
     from app.core.exceptions import BadRequestError
-    if len(files) > 5:
-        raise BadRequestError(message="一次最多添加 5 张图片")
     images = []
     for file in files:
-        data = await file.read(MAX_DOCUMENT_BYTES + 1)
-        if not data or len(data) > MAX_DOCUMENT_BYTES:
-            raise BadRequestError(message="图片为空或超过 10 MB")
+        data = await file.read()
+        if not data:
+            raise BadRequestError(message="图片为空")
         try:
             with Image.open(io.BytesIO(data)) as image:
                 formats = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
                 content_type = formats.get(image.format)
-                if content_type is None or image.width * image.height > 20_000_000:
-                    raise BadRequestError(message="图片格式不支持或尺寸过大")
+                if content_type is None:
+                    raise BadRequestError(message="图片格式不支持")
                 image.verify()
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
             raise BadRequestError(message="无法读取图片，请检查文件") from exc
@@ -372,7 +370,7 @@ async def validate_jd_images(files: list[UploadFile]) -> list[dict]:
 
 
 @router.post("/projects/with-images", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
-async def create_project_with_images(user: CurrentUser, db: DBSession, company: str = Form(..., min_length=1, max_length=255), position: str = Form(..., min_length=1, max_length=255), job_description: str = Form("", max_length=20000), resume_id: UUID | None = Form(None), files: list[UploadFile] = File(default=[])):
+async def create_project_with_images(user: CurrentUser, db: DBSession, company: str = Form(..., min_length=1, max_length=255), position: str = Form(..., min_length=1, max_length=255), job_description: str = Form(""), resume_id: UUID | None = Form(None), files: list[UploadFile] = File(default=[])):
     from app.core.exceptions import BadRequestError
     if not company.strip() or not position.strip():
         raise BadRequestError(message="请填写公司和岗位")
@@ -429,7 +427,7 @@ async def get_jd_image_raw(project_id: UUID, image_id: UUID, request: Request, u
 
 
 @router.put("/projects/{project_id}/jd", response_model=ProjectRead)
-async def update_project_jd(project_id: UUID, user: CurrentUser, db: DBSession, job_description: str = Form("", max_length=20000), files: list[UploadFile] = File(default=[])):
+async def update_project_jd(project_id: UUID, user: CurrentUser, db: DBSession, job_description: str = Form(""), files: list[UploadFile] = File(default=[])):
     from app.core.exceptions import BadRequestError
     service = InterviewLibraryService(db)
     project = await service.get_project(user.id, project_id)

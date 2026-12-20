@@ -50,8 +50,7 @@ class TencentDocsTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(tencent_docs, "call_readonly_tool", new=AsyncMock(return_value={"content": "字" * 30000})):
             self.assertEqual(len(await tencent_docs.read_document("doc_1")), 30000)
         with patch.object(tencent_docs, "call_readonly_tool", new=AsyncMock(return_value={"content": "字" * 30001})):
-            with self.assertRaises(tencent_docs.TencentDocsError):
-                await tencent_docs.read_document("doc_1")
+            self.assertEqual(len(await tencent_docs.read_document("doc_1")), 30001)
 
     async def test_missing_token_never_contacts_server(self):
         with patch.dict("os.environ", {"TENCENT_DOCS_TOKEN": ""}):

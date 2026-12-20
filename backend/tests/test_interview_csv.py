@@ -17,11 +17,10 @@ class CsvTest(unittest.TestCase):
         with self.assertRaises(BadRequestError):
             extract_interview_document(b'"unclosed', "invalid.csv")
 
-    def test_oversized_extracted_text_is_rejected(self):
-        with self.assertRaises(BadRequestError):
-            extract_interview_document(b"a" * 20001, "large.csv")
-
-    def test_material_limit_accepts_30000_and_rejects_30001(self):
-        self.assertEqual(len(extract_interview_document(b"a" * 30000, "large.csv", 30000)), 30000)
-        with self.assertRaisesRegex(BadRequestError, "30000"):
-            extract_interview_document(b"a" * 30001, "large.csv", 30000)
+    def test_long_text_and_wide_or_long_tables_are_not_truncated(self):
+        self.assertEqual(len(extract_interview_document(b"a" * 150000, "large.csv")), 150000)
+        columns = ",".join(["x"] * 201)
+        rows = "\n".join([columns] * 10001)
+        result = extract_interview_document(rows.encode(), "table.csv")
+        self.assertEqual(len(result.splitlines()), 10001)
+        self.assertEqual(len(result.splitlines()[0].split("\t")), 201)

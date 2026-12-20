@@ -43,8 +43,7 @@ key and handles text extraction, table detection, and block-level parsing.
 
 ### Size Limits
 
-- Maximum file size: `MAX_UPLOAD_SIZE_MB` environment variable (default: **50 MB**)
-- The limit is enforced server-side after reading the file content.
+The application does not impose a fixed upload size limit. Available memory, storage, and infrastructure limits still apply.
 
 ### Storage
 

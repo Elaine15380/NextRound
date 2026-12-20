@@ -8,7 +8,6 @@ from app.core.exceptions import AppException
 
 MCP_URL = "https://docs.qq.com/openapi/mcp"
 ALLOWED_TOOLS = frozenset({"manage.search_file", "get_content"})
-MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 class TencentDocsError(AppException):
@@ -77,8 +76,6 @@ async def call_readonly_tool(name: str, arguments: dict):
             body = bytearray()
             async for chunk in response.aiter_bytes():
                 body.extend(chunk)
-                if len(body) > MAX_RESPONSE_BYTES:
-                    raise TencentDocsError(message="腾讯文档返回内容过大，无法读取。")
             if not body and response.status_code in (200, 202, 204):
                 return None, response.headers.get("mcp-session-id")
             result = _decode(bytes(body), response.headers.get("content-type", ""))
@@ -124,6 +121,4 @@ async def read_document(file_id: str):
     content = result.get("content")
     if not isinstance(content, str) or not content.strip():
         raise TencentDocsError(message="文档没有可读取的文字，或当前文档类型不支持。")
-    if len(content) > 30000:
-        raise TencentDocsError(message="文档超过 30000 字，请拆分后导入。")
     return content

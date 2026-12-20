@@ -8,7 +8,6 @@ from urllib.parse import urlsplit, urlunsplit
 from app.core.exceptions import AppException, AuthorizationError
 
 CLI_PATH = "/opt/nextround/lark-cli"
-MAX_OUTPUT = 4 * 1024 * 1024
 
 
 class FeishuError(AppException):
@@ -55,8 +54,6 @@ async def _run(operation: str, value: str, page_token: str = "") -> dict:
             process.kill()
             await process.communicate()
             raise
-        if len(stdout) > MAX_OUTPUT or len(stderr) > MAX_OUTPUT:
-            raise FeishuError(message="飞书返回的内容过大，请缩小范围。")
         if process.returncode:
             raise FeishuError(message="飞书请求失败，请检查连接、登录状态及文档读取权限。")
         result = json.loads(stdout)
@@ -100,6 +97,4 @@ async def read_document(url: str):
     content = document.get("content") if isinstance(document, dict) else None
     if not isinstance(content, str) or not content.strip():
         raise FeishuError(message="飞书文档没有可读取的文字。")
-    if len(content) > 30000:
-        raise FeishuError(message="文档超过 30000 字，请拆分后导入。")
     return content

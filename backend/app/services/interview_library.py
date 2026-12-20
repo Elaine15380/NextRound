@@ -7,7 +7,7 @@ from sqlalchemy.orm import defer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, BadRequestError, AppException
-from app.services.interview_document import extract_interview_document, MAX_TEXT_CHARS
+from app.services.interview_document import extract_interview_document
 from starlette.concurrency import run_in_threadpool
 from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewTagOrder, InterviewResume, InterviewResumeProject, InterviewSession
 from app.repositories import interview_library as repo
@@ -84,8 +84,6 @@ class InterviewLibraryService:
         return list((await self.db.execute(query)).scalars().all())
 
     async def add_project_images(self, user_id: UUID, project_id: UUID, images: list[dict]):
-        if len(await self.list_project_images(user_id, project_id)) + len(images) > 10:
-            raise BadRequestError(message="每个岗位最多保存 10 张 JD 图片")
         failed = False
         extensions = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
         for image in images:
@@ -109,8 +107,6 @@ class InterviewLibraryService:
                 await self.db.flush()
             parts.append(image.extracted_text)
         text = "\n\n".join(parts)
-        if len(text) > MAX_TEXT_CHARS:
-            raise BadRequestError(message="JD 文字和图片识别结果超过 20000 字，请精简后重试。")
         if not text.strip() and not allow_empty:
             raise BadRequestError(message="请先添加岗位描述或 JD 图片。")
         return text
