@@ -1,5 +1,6 @@
 """Local ranking of bounded evidence passages."""
 import re
+import os
 
 
 def terms(text: str) -> set[str]:
@@ -22,6 +23,8 @@ def rank_evidence(query: str, candidates: list[dict], limit: int = 6, per_source
                 title_overlap = len(query_terms & terms(candidate.get("title", ""))) if candidate["type"] == "material" else 0
                 score = body_overlap + min(title_overlap, 6) * 0.8 - (3 if len(excerpt) < 20 else 0)
                 if body_overlap or title_overlap:
+                    if candidate.get("linked_to_resume"):
+                        score += float(os.environ.get("NEXTROUND_EXPERIENCE_KEYWORD_BONUS", "1"))
                     ranked.append((score, {**candidate, "text": excerpt, "start": start, "end": start + len(excerpt)}))
     ranked.sort(key=lambda item: item[0], reverse=True)
     # Avoid filling the context with many passages from a single document.
@@ -31,7 +34,11 @@ def rank_evidence(query: str, candidates: list[dict], limit: int = 6, per_source
         if counts.get(key, 0) >= per_source:
             continue
         counts[key] = counts.get(key, 0) + 1
-        results.append({**item, "score": score} if include_score else item)
+        if include_score:
+            bonus = float(os.environ.get("NEXTROUND_EXPERIENCE_KEYWORD_BONUS", "1")) if item.get("linked_to_resume") else 0
+            results.append({**item, "score": score, "association_bonus": bonus})
+        else:
+            results.append(item)
         if len(results) == limit:
             break
     return results

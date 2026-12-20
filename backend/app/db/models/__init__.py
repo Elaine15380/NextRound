@@ -8,7 +8,7 @@ from app.db.models.message_rating import MessageRating
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.user_slash_command import UserSlashCommand
 from app.db.models.interview_vector import InterviewVector
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewSessionHistory, InterviewResume, InterviewResumeProject, InterviewProjectImage, InterviewMaterial
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewTagOrder, InterviewSession, InterviewSearchRun, InterviewQuestionSource, InterviewSessionHistory, InterviewResume, InterviewResumeProject, InterviewProjectImage, InterviewMaterial, InterviewExperience, InterviewResumeExperience, InterviewMaterialExperience
 
 __all__ = [
     "User",
@@ -32,5 +32,8 @@ __all__ = [
     "InterviewResumeProject",
     "InterviewProjectImage",
     "InterviewMaterial",
+    "InterviewExperience",
+    "InterviewResumeExperience",
+    "InterviewMaterialExperience",
     "InterviewVector",
 ]

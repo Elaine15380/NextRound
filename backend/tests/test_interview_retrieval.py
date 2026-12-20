@@ -9,7 +9,7 @@ from fastapi import UploadFile
 from sqlalchemy import Column, MetaData, Table, Uuid, create_engine
 from sqlalchemy.orm import Session
 
-from app.db.models.interview import InterviewAnswerVersion, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewSession
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewSession, InterviewExperience, InterviewResumeExperience, InterviewMaterialExperience
 from app.services.interview_retrieval import retrieve_evidence
 from app.api.routes.v1.interview_library import MaterialLinks, create_material, get_material_file, update_material_links, replace_material_file, store_cloud_material, refresh_cloud_material
 from app.core.exceptions import NotFoundError
@@ -78,7 +78,7 @@ class RetrievalTest(unittest.IsolatedAsyncioTestCase):
         engine = create_engine("sqlite:///:memory:")
         metadata = MetaData()
         Table("users", metadata, Column("id", Uuid, primary_key=True))
-        for model in (InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewSession, InterviewAnswerVersion, InterviewMaterial):
+        for model in (InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewSession, InterviewAnswerVersion, InterviewMaterial, InterviewFact, InterviewExperience, InterviewResumeExperience, InterviewMaterialExperience):
             model.__table__.to_metadata(metadata)
         metadata.create_all(engine)
         owner, stranger = uuid4(), uuid4()
@@ -90,10 +90,11 @@ class RetrievalTest(unittest.IsolatedAsyncioTestCase):
                 InterviewMaterial(user_id=owner, title="其他岗位资料", filename="b.txt", content="流量治理项目经验", file_data=b"b", resume_ids=[], project_ids=[str(uuid4())]),
                 InterviewMaterial(user_id=stranger, title="他人资料", filename="c.txt", content="流量治理项目经验", file_data=b"c", resume_ids=[], project_ids=[]),
             ]); session.flush()
-            results = await retrieve_evidence(AsyncAdapter(session), owner, "流量治理", project.id)
+            with patch.dict("os.environ", {"NEXTROUND_VECTOR_SEARCH": "false"}):
+                results = await retrieve_evidence(AsyncAdapter(session), owner, "流量治理", project.id)
             titles = {item["title"] for item in results}
             self.assertIn("相关资料", titles)
             self.assertIn("面试总结：一面", titles)
-            self.assertNotIn("其他岗位资料", titles)
+            self.assertIn("其他岗位资料", titles)
             self.assertNotIn("他人资料", titles)
         engine.dispose()

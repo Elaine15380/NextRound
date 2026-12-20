@@ -9,7 +9,7 @@ async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
   const joined = path.join("/");
   const id = "[0-9a-fA-F-]{36}";
-  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|materials|tencent-docs|feishu|evidence|answers|tags|xiaohongshu)(/(${id}|search|read|suggest-questions|search-questions|search-clues|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
+  const library = new RegExp(`^(facts|projects|questions|search-runs|resumes|materials|experiences|tencent-docs|feishu|evidence|answers|tags|xiaohongshu)(/(${id}|resume|experiences|links|search|read|suggest-questions|search-questions|search-clues|search-runs|answers|sources|confirm|file|import|export|record|with-images|jd-images|jd-context|jd|rename|reorder|order|status|qrcode|refresh|xiaohongshu-search))*$`);
   const sessions = new RegExp(`^sessions(/(${id}|extract|confirmed-pairs|review|save-pair|question-links|parse-document|history|conversation))*$`);
   if (!library.test(joined) && !sessions.test(joined)) {
     return NextResponse.json({ detail: "Not found" }, { status: 404 });
@@ -52,7 +52,7 @@ export const PUT = proxy;
 export const PATCH = proxy;
 export async function DELETE(request: NextRequest, context: Context) {
   const { path } = await context.params;
-  if (!/^questions\/[0-9a-fA-F-]{36}\/answers\/[0-9a-fA-F-]{36}$/.test(path.join("/"))) {
+  if (!/^(questions\/[0-9a-fA-F-]{36}\/answers\/|experiences\/)[0-9a-fA-F-]{36}$/.test(path.join("/"))) {
     return NextResponse.json({ detail: "Not found" }, { status: 404 });
   }
   return proxy(request, context);

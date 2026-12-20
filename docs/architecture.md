@@ -191,3 +191,21 @@ and `parsed_content` (extracted text). Only the file owner can access their file
 ### Size Limits
 
 The application does not impose a fixed upload size limit; available memory, storage, and infrastructure limits still apply.
+
+### Project experience links and retrieval priority
+
+An interview can link to a resume. Resumes and project materials can each link
+to multiple user-owned project experiences; an experience can be shared by
+multiple resumes and materials. Legacy material-to-resume and
+material-to-interview links remain stored and are not automatically converted.
+
+Retrieval considers the current user's accessible corpus, including unlinked
+materials. Materials linked to an experience on the selected resume receive a
+ranking bonus before the final candidate limit: `NEXTROUND_EXPERIENCE_VECTOR_BONUS`
+(default `0.05`) for vector ranking and `NEXTROUND_EXPERIENCE_KEYWORD_BONUS`
+(default `1`) for keyword ranking. A bonus does not override the existing
+relevance checks or ensure that an associated document is selected. The linked
+flag and score are available in the project evidence diagnostic report. Existing
+conversation contexts retain their pinned resume; open a new conversation to
+use a newly selected resume. Association changes do not require re-embedding
+unchanged material text.

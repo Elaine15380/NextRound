@@ -14,8 +14,8 @@ from app.agents.interview_preparation import PreparationQuestions, suggest_quest
 from app.agents.interview_sources import SourcedQuestions
 from app.api.deps import CurrentUser, DBSession
 from app.api.routes.v1.interview_review import get_review_model
-from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume, InterviewMaterial
-from sqlalchemy import select
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewProject, InterviewQuestion, InterviewResume, InterviewResumeProject, InterviewMaterial, InterviewExperience, InterviewResumeExperience, InterviewMaterialExperience
+from sqlalchemy import delete, select
 from sqlalchemy.orm import defer
 from app.schemas.interview_library import (
     ProjectImageRead, ProjectWithImagesCreate, InterviewRecordRead, InterviewRecordUpdate, QuestionImport, ResumeRead, ResumeUpdate, AnswerVersionCreate, AnswerVersionRead, FactCreate, FactRead, FactUpdate, ProjectCreate, ProjectRead, ProjectUpdate, QuestionCreate, QuestionRead, QuestionUpdate, SuggestQuestionsCreate,
@@ -73,6 +73,31 @@ class ReorderTagsRequest(BaseModel):
 class MaterialLinks(BaseModel):
     resume_ids: list[UUID] = Field(default_factory=list, max_length=1000)
     project_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+
+
+class ExperienceInput(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str = ""
+
+
+class ExperienceAssociations(BaseModel):
+    resume_ids: list[UUID]
+    material_ids: list[UUID]
+    expected_resume_ids: list[UUID] | None = None
+    expected_material_ids: list[UUID] | None = None
+
+
+class ExperienceCreate(ExperienceInput):
+    resume_ids: list[UUID] = Field(default_factory=list)
+    material_ids: list[UUID] = Field(default_factory=list)
+
+
+class ExperienceLinks(BaseModel):
+    experience_ids: list[UUID] = Field(default_factory=list)
+
+
+class ProjectResumeLink(BaseModel):
+    resume_id: UUID | None = None
 
 
 class EvidenceQuery(BaseModel):
@@ -192,6 +217,131 @@ async def import_tencent_doc(data: TencentDocsImport, user: CurrentUser, db: DBS
 async def search_evidence(data: EvidenceQuery, user: CurrentUser, db: DBSession):
     from app.services.interview_retrieval import retrieve_evidence
     return await retrieve_evidence(db, user.id, data.query, data.project_id)
+
+
+@router.get("/experiences")
+async def list_experiences(user: CurrentUser, db: DBSession):
+    experiences = (await db.execute(select(InterviewExperience).where(InterviewExperience.user_id == user.id).order_by(InterviewExperience.created_at, InterviewExperience.id))).scalars().all()
+    resume_links = (await db.execute(select(InterviewResumeExperience.experience_id, InterviewResumeExperience.resume_id, InterviewResume.title).join(InterviewExperience, InterviewExperience.id == InterviewResumeExperience.experience_id).join(InterviewResume, InterviewResume.id == InterviewResumeExperience.resume_id).where(InterviewExperience.user_id == user.id, InterviewResume.user_id == user.id))).all()
+    material_links = (await db.execute(select(InterviewMaterialExperience.experience_id, InterviewMaterialExperience.material_id, InterviewMaterial.title).join(InterviewExperience, InterviewExperience.id == InterviewMaterialExperience.experience_id).join(InterviewMaterial, InterviewMaterial.id == InterviewMaterialExperience.material_id).where(InterviewExperience.user_id == user.id, InterviewMaterial.user_id == user.id))).all()
+    return [{"id": str(item.id), "name": item.name, "description": item.description,
+             "resume_ids": [str(link.resume_id) for link in resume_links if link.experience_id == item.id],
+             "material_ids": [str(link.material_id) for link in material_links if link.experience_id == item.id],
+             "resumes": [{"id": str(link.resume_id), "title": link.title} for link in resume_links if link.experience_id == item.id],
+             "materials": [{"id": str(link.material_id), "title": link.title} for link in material_links if link.experience_id == item.id]} for item in experiences]
+
+
+@router.post("/experiences", status_code=status.HTTP_201_CREATED)
+async def create_experience(data: ExperienceCreate, user: CurrentUser, db: DBSession):
+    if not data.name.strip():
+        raise HTTPException(status_code=422, detail="请填写项目经历名称。")
+    service = InterviewLibraryService(db)
+    resume_ids = list(dict.fromkeys(data.resume_ids))
+    material_ids = list(dict.fromkeys(data.material_ids))
+    for resume_id in resume_ids:
+        await service.require_owned(InterviewResume, user.id, resume_id)
+    for material_id in material_ids:
+        await service.require_owned(InterviewMaterial, user.id, material_id)
+    item = InterviewExperience(user_id=user.id, name=data.name.strip(), description=data.description.strip())
+    db.add(item)
+    await db.flush()
+    for resume_id in resume_ids:
+        db.add(InterviewResumeExperience(resume_id=resume_id, experience_id=item.id))
+    for material_id in material_ids:
+        db.add(InterviewMaterialExperience(material_id=material_id, experience_id=item.id))
+    await db.flush()
+    return {"id": str(item.id), "name": item.name, "description": item.description,
+            "resume_ids": [str(value) for value in resume_ids], "material_ids": [str(value) for value in material_ids]}
+
+
+@router.put("/experiences/{experience_id}")
+async def update_experience(experience_id: UUID, data: ExperienceInput, user: CurrentUser, db: DBSession):
+    item = await InterviewLibraryService(db).require_owned(InterviewExperience, user.id, experience_id)
+    if not data.name.strip():
+        raise HTTPException(status_code=422, detail="请填写项目经历名称。")
+    item.name, item.description = data.name.strip(), data.description.strip()
+    await db.flush()
+    return {"id": str(item.id), "name": item.name, "description": item.description}
+
+
+@router.put("/experiences/{experience_id}/links")
+async def set_experience_associations(experience_id: UUID, data: ExperienceAssociations, user: CurrentUser, db: DBSession):
+    service = InterviewLibraryService(db)
+    item = (await db.execute(select(InterviewExperience).where(InterviewExperience.id == experience_id, InterviewExperience.user_id == user.id).with_for_update())).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="项目经历不存在")
+    resume_ids = list(dict.fromkeys(data.resume_ids))
+    material_ids = list(dict.fromkeys(data.material_ids))
+    for resume_id in resume_ids:
+        await service.require_owned(InterviewResume, user.id, resume_id)
+    for material_id in material_ids:
+        await service.require_owned(InterviewMaterial, user.id, material_id)
+    current_resume_ids = set((await db.execute(select(InterviewResumeExperience.resume_id).where(InterviewResumeExperience.experience_id == item.id))).scalars().all())
+    current_material_ids = set((await db.execute(select(InterviewMaterialExperience.material_id).where(InterviewMaterialExperience.experience_id == item.id))).scalars().all())
+    if ((data.expected_resume_ids is not None and set(data.expected_resume_ids) != current_resume_ids)
+            or (data.expected_material_ids is not None and set(data.expected_material_ids) != current_material_ids)):
+        raise HTTPException(status_code=409, detail="关联已发生变化，请收起并重新打开后再修改。")
+    await db.execute(delete(InterviewResumeExperience).where(InterviewResumeExperience.experience_id == item.id))
+    await db.execute(delete(InterviewMaterialExperience).where(InterviewMaterialExperience.experience_id == item.id))
+    for resume_id in resume_ids:
+        db.add(InterviewResumeExperience(resume_id=resume_id, experience_id=item.id))
+    for material_id in material_ids:
+        db.add(InterviewMaterialExperience(material_id=material_id, experience_id=item.id))
+    await db.flush()
+    return {"resume_ids": [str(value) for value in resume_ids], "material_ids": [str(value) for value in material_ids]}
+
+
+@router.delete("/experiences/{experience_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_experience(experience_id: UUID, user: CurrentUser, db: DBSession):
+    item = await InterviewLibraryService(db).require_owned(InterviewExperience, user.id, experience_id)
+    await db.execute(delete(InterviewResumeExperience).where(InterviewResumeExperience.experience_id == item.id))
+    await db.execute(delete(InterviewMaterialExperience).where(InterviewMaterialExperience.experience_id == item.id))
+    await db.delete(item)
+    await db.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def replace_experience_links(db, user_id, item_id, experience_ids, model, link_model, link_field):
+    service = InterviewLibraryService(db)
+    await service.require_owned(model, user_id, item_id)
+    ids = list(dict.fromkeys(experience_ids))
+    for experience_id in ids:
+        await service.require_owned(InterviewExperience, user_id, experience_id)
+    await db.execute(delete(link_model).where(getattr(link_model, link_field) == item_id))
+    for experience_id in ids:
+        db.add(link_model(**{link_field: item_id, "experience_id": experience_id}))
+    await db.flush()
+    return {"experience_ids": [str(value) for value in ids]}
+
+
+@router.put("/resumes/{resume_id}/experiences")
+async def set_resume_experiences(resume_id: UUID, data: ExperienceLinks, user: CurrentUser, db: DBSession):
+    return await replace_experience_links(db, user.id, resume_id, data.experience_ids, InterviewResume, InterviewResumeExperience, "resume_id")
+
+
+@router.put("/projects/{project_id}/resume")
+async def set_project_resume(project_id: UUID, data: ProjectResumeLink, user: CurrentUser, db: DBSession):
+    project = (await db.execute(select(InterviewProject).where(InterviewProject.id == project_id, InterviewProject.user_id == user.id).with_for_update())).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="面试项目不存在")
+    new_resume = await InterviewLibraryService(db).require_owned(InterviewResume, user.id, data.resume_id) if data.resume_id else None
+    previous = (await db.execute(select(InterviewResume).join(InterviewResumeProject, InterviewResumeProject.resume_id == InterviewResume.id).where(InterviewResumeProject.project_id == project_id, InterviewResume.user_id == user.id))).scalar_one_or_none()
+    if previous and new_resume and previous.id == new_resume.id:
+        return {"resume_id": str(new_resume.id)}
+    await db.execute(delete(InterviewResumeProject).where(InterviewResumeProject.project_id == project_id))
+    if previous and previous.project_id == project_id:
+        previous.project_id = (await db.execute(select(InterviewResumeProject.project_id).where(InterviewResumeProject.resume_id == previous.id).order_by(InterviewResumeProject.project_id))).scalars().first()
+    if new_resume:
+        db.add(InterviewResumeProject(resume_id=new_resume.id, project_id=project_id))
+        if new_resume.project_id is None:
+            new_resume.project_id = project_id
+    await db.flush()
+    return {"resume_id": str(new_resume.id) if new_resume else None}
+
+
+@router.put("/materials/{material_id}/experiences")
+async def set_material_experiences(material_id: UUID, data: ExperienceLinks, user: CurrentUser, db: DBSession):
+    return await replace_experience_links(db, user.id, material_id, data.experience_ids, InterviewMaterial, InterviewMaterialExperience, "material_id")
 
 
 def material_result(item):
@@ -472,7 +622,7 @@ async def prepare_questions(project_id: UUID, data: SuggestQuestionsCreate, user
     resume = await service.require_owned(InterviewResume, user.id, data.resume_id) if data.resume_id else await service.get_project_resume(user.id, project_id)
     try:
         from app.services.interview_retrieval import retrieve_evidence
-        evidence = await retrieve_evidence(db, user.id, jd[:1000], project_id)
+        evidence = await retrieve_evidence(db, user.id, jd[:1000], project_id, pinned_resume_id=resume.id if resume else None)
         return await suggest_questions(model, jd, [fact.content for fact in facts], resume.content if resume else None, evidence)
     except Exception as exc:
         raise HTTPException(status_code=502, detail="问题生成暂时不可用，请稍后重试。") from exc

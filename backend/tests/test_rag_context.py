@@ -16,7 +16,7 @@ class RagContextTest(unittest.IsolatedAsyncioTestCase):
         await suggest_questions(model, "岗位", [], None, evidence)
         messages = structured.ainvoke.await_args.args[0]
         self.assertEqual(json.loads(messages[1].content)["reference_materials"], evidence)
-        self.assertIn("团队工作不等于个人职责", messages[0].content)
+        self.assertNotIn("团队工作不等于个人职责", messages[0].content)
 
     async def test_transcript_only_uses_recording_as_source(self):
         structured = type("Structured", (), {})()

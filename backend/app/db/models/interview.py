@@ -92,6 +92,26 @@ class InterviewResumeProject(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_projects.id", ondelete="CASCADE"), primary_key=True, unique=True)
 
 
+class InterviewExperience(Base, TimestampMixin):
+    __tablename__ = "interview_experiences"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+
+class InterviewResumeExperience(Base):
+    __tablename__ = "interview_resume_experiences"
+    resume_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_resumes.id", ondelete="CASCADE"), primary_key=True)
+    experience_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_experiences.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class InterviewMaterialExperience(Base):
+    __tablename__ = "interview_material_experiences"
+    material_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_materials.id", ondelete="CASCADE"), primary_key=True)
+    experience_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("interview_experiences.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
 class InterviewMaterial(Base, TimestampMixin):
     """A user's project evidence, preserving the original and extracted text."""
     __tablename__ = "interview_materials"

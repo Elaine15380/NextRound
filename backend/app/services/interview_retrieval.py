@@ -5,7 +5,7 @@ import os
 from sqlalchemy import select
 from sqlalchemy.orm import defer
 
-from app.db.models.interview import InterviewAnswerVersion, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewSession
+from app.db.models.interview import InterviewAnswerVersion, InterviewFact, InterviewMaterial, InterviewProject, InterviewProjectImage, InterviewQuestion, InterviewResume, InterviewSession, InterviewExperience, InterviewResumeExperience, InterviewMaterialExperience
 from app.services.interview_library import InterviewLibraryService
 from app.repositories.interview_library import get_owned
 from app.services.evidence_ranking import rank_evidence
@@ -28,44 +28,48 @@ async def collect_evidence(
         if isinstance(text, str) and text.strip():
             candidates.append({"type": kind, "id": str(identifier), "title": title, "text": text})
 
-    if project:
-        if include_jd:
-            jd = await service.get_effective_jd(user_id, project.id, allow_empty=True)
-            add("job_description", project.id, "岗位描述", jd)
-        for round_ in (project.interview_record or {}).get("rounds", []):
-            add("round_summary", project.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
-            add("round_questions", project.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
-    if resume:
-        add("resume", resume.id, resume.title, resume.content)
-    elif not project:
-        resumes = (await db.execute(select(InterviewResume).where(InterviewResume.user_id == user_id))).scalars().all()
-        for entry in resumes:
-            add("resume", entry.id, entry.title, entry.content)
-        projects = (await db.execute(select(InterviewProject).where(InterviewProject.user_id == user_id))).scalars().all()
-        for entry in projects:
-            add("job_description", entry.id, f"岗位描述：{entry.company} · {entry.position}", entry.job_description)
-            for round_ in (entry.interview_record or {}).get("rounds", []):
-                add("round_summary", entry.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
-                add("round_questions", entry.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
+    resumes = (await db.execute(select(InterviewResume).options(defer(InterviewResume.file_data)).where(InterviewResume.user_id == user_id))).scalars().all()
+    for entry in resumes:
+        add("resume", entry.id, entry.title, entry.content)
+    projects = (await db.execute(select(InterviewProject).where(InterviewProject.user_id == user_id))).scalars().all()
+    for entry in projects:
+        if include_jd or (project and entry.id != project.id):
+            jd = await service.get_effective_jd(user_id, entry.id, allow_empty=True) if project and entry.id == project.id else entry.job_description
+            add("job_description", entry.id, f"岗位描述：{entry.company} · {entry.position}", jd)
+        for round_ in (entry.interview_record or {}).get("rounds", []):
+            add("round_summary", entry.id, f"面试总结：{round_.get('name', '')}", round_.get("summary", ""))
+            add("round_questions", entry.id, f"面试问题：{round_.get('name', '')}", round_.get("questions", ""))
+    if include_jd or project:
         images = (await db.execute(select(InterviewProjectImage.project_id, InterviewProjectImage.extracted_text).where(InterviewProjectImage.user_id == user_id, InterviewProjectImage.extracted_text.is_not(None)))).all()
         for image_project_id, extracted_text in images:
-            add("job_description", image_project_id, "岗位描述（图片识别）", extracted_text)
+            if not project or image_project_id != project.id:
+                add("job_description", image_project_id, "岗位描述（图片识别）", extracted_text)
+    linked_material_ids = set()
+    if resume:
+        linked_material_ids = set((await db.execute(
+            select(InterviewMaterialExperience.material_id)
+            .join(InterviewExperience, InterviewExperience.id == InterviewMaterialExperience.experience_id)
+            .join(InterviewResumeExperience, InterviewResumeExperience.experience_id == InterviewExperience.id)
+            .join(InterviewMaterial, InterviewMaterial.id == InterviewMaterialExperience.material_id)
+            .where(InterviewExperience.user_id == user_id, InterviewMaterial.user_id == user_id,
+                   InterviewResumeExperience.resume_id == resume.id)
+        )).scalars().all())
     materials = (await db.execute(select(InterviewMaterial).options(defer(InterviewMaterial.file_data)).where(InterviewMaterial.user_id == user_id))).scalars().all()
     for item in materials:
-        if project is None or not item.project_ids and not item.resume_ids or (project and str(project.id) in item.project_ids) or (resume and str(resume.id) in item.resume_ids):
-            add("material", item.id, item.title, item.content)
+        if isinstance(item.content, str) and item.content.strip():
+            candidates.append({"type": "material", "id": str(item.id), "title": item.title, "text": item.content,
+                               "linked_to_resume": item.id in linked_material_ids})
+    facts = (await db.execute(select(InterviewFact).where(InterviewFact.user_id == user_id))).scalars().all()
+    for item in facts:
+        add("fact", item.id, "个人经历", item.content)
     questions = (await db.execute(select(InterviewQuestion).where(InterviewQuestion.user_id == user_id))).scalars().all()
     titles = {item.id: item.content for item in questions}
     for item in questions:
         add("question", item.id, "问题库问题", item.content)
     answers = (await db.execute(select(InterviewAnswerVersion).where(InterviewAnswerVersion.user_id == user_id))).scalars().all()
     for item in answers:
-        # Do not mix role-specific versions belonging to a different project.
-        if project is None or item.project_id is None or item.project_id == project_id:
-            add("answer", item.id, f"问题库回答：{titles.get(item.question_id, '')}", item.content)
+        add("answer", item.id, f"问题库回答：{titles.get(item.question_id, '')}", item.content)
     session_query = select(InterviewSession).where(InterviewSession.user_id == user_id)
-    if project:
-        session_query = session_query.where(InterviewSession.project_id == project_id)
     sessions = (await db.execute(session_query)).scalars().all()
     for session in sessions:
         add("transcript", session.id, f"面试记录：{session.title}（可能有识别误差）", session.raw_transcript)
@@ -127,5 +131,7 @@ async def retrieve_project_evidence(db, user_id: UUID, query: str, project_id: U
     if report is not None:
         report.update({'query_count': len(queries), 'query_windows': windows, 'candidate_chunks': len(top), 'candidate_chunk_sources': [
             {'id': item['id'], 'start': item.get('start'), 'end': item.get('end'),
+             'linked_to_resume': bool(item.get('linked_to_resume')), 'score': item.get('score'),
+             'association_bonus': item.get('association_bonus', 0),
              'query_hits': query_hits[(item['id'], item.get('start'), item.get('end'))]} for item in top]})
     return assemble_project_evidence(top, materials, budget_tokens=budget_tokens, report=report)

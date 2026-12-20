@@ -109,9 +109,26 @@ describe("面试工作台", () => {
     expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
   });
 
+  it("已有面试可更换关联简历，不展示项目经历列表", async () => {
+    window.history.replaceState(null, "", "/interview?view=projects&project=project-1");
+    const original = mockApi.get.getMockImplementation()!;
+    let linked = "resume-1";
+    mockApi.get.mockImplementation((path: string) => path.startsWith("/interview/resumes?")
+      ? Promise.resolve([{ id: "resume-1", title: "简历 A", project_ids: linked === "resume-1" ? ["project-1"] : [] }, { id: "resume-2", title: "简历 B", project_ids: linked === "resume-2" ? ["project-1"] : [] }])
+      : original(path));
+    mockApi.put.mockImplementation(async (_path: string, body: { resume_id: string }) => { linked = body.resume_id; return body; });
+    render(<InterviewPage />);
+    const select = await screen.findByRole("combobox", { name: "关联简历" });
+    await waitFor(() => expect(select).toHaveValue("resume-1"));
+    fireEvent.change(select, { target: { value: "resume-2" } });
+    await waitFor(() => expect(mockApi.put).toHaveBeenCalledWith("/interview/projects/project-1/resume", { resume_id: "resume-2" }));
+    await waitFor(() => expect(select).toHaveValue("resume-2"));
+    expect(screen.queryByText("包含的项目：")).not.toBeInTheDocument();
+  });
+
   it("打开项目和问题库时展示真实接口数据，不自动调用模型", async () => {
     render(<InterviewPage />);
-    await screen.findByText("示例公司");
+    await screen.findByTitle("示例公司");
     fireEvent.click(screen.getByRole("button", { name: /产品经理/ }));
     expect(await screen.findByRole("heading", { name: "岗位描述" }, { timeout: 10000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "问题库" }));

@@ -165,7 +165,7 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False,
         key = content_key(item["text"])
         overlap = len(query_terms & terms(item["text"]))
         title_overlap = len(query_terms & terms(item.get("title", ""))) if item["type"] == "material" else 0
-        if key not in nearest and not overlap and not title_overlap:
+        if key not in nearest and not overlap and not title_overlap and not item.get("linked_to_resume"):
             continue
         vector = vectors[key]
         if len(vector) != len(query_vector) or not all(math.isfinite(v) for v in vector):
@@ -173,7 +173,8 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False,
         similarity = sum(a * b for a, b in zip(query_vector, vector, strict=True))
         if allow_all or similarity >= 0.45 or overlap or title_overlap:
             short_penalty = 0.18 if len(item["text"]) < 20 else 0
-            ranked.append((similarity + min(overlap, 8) * 0.035 + min(title_overlap, 6) * 0.04 - short_penalty, item))
+            association_bonus = float(os.environ.get("NEXTROUND_EXPERIENCE_VECTOR_BONUS", "0.05")) if item.get("linked_to_resume") else 0
+            ranked.append((similarity + min(overlap, 8) * 0.035 + min(title_overlap, 6) * 0.04 - short_penalty + association_bonus, item))
     ranked.sort(key=lambda value: value[0], reverse=True)
     result, counts = [], {}
     for score, item in ranked:
@@ -181,7 +182,11 @@ async def rank_vectors(db, user_id, query, candidates, limit=6, reconcile=False,
         if counts.get(key, 0) >= per_source:
             continue
         counts[key] = counts.get(key, 0) + 1
-        result.append({**item, "score": score} if include_score else item)
+        if include_score:
+            bonus = float(os.environ.get("NEXTROUND_EXPERIENCE_VECTOR_BONUS", "0.05")) if item.get("linked_to_resume") else 0
+            result.append({**item, "score": score, "association_bonus": bonus})
+        else:
+            result.append(item)
         if len(result) == limit:
             break
     return result

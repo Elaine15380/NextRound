@@ -5,6 +5,29 @@ const backendFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server-api", () => ({ backendFetch, BackendApiError: class extends Error {} }));
 import { DELETE, GET, POST, PUT } from "./route";
 
+it("项目经历、简历和资料关联只通过已登录的代理访问", async () => {
+  const id = "12345678-1234-1234-1234-123456789012";
+  const headers = { cookie: "access_token=test", "content-type": "application/json" };
+  backendFetch.mockResolvedValue({ experience_ids: [id] });
+  for (const path of [["resumes", id, "experiences"], ["materials", id, "experiences"], ["projects", id, "resume"]]) {
+    const body = JSON.stringify(path[0] === "projects" ? { resume_id: id } : { experience_ids: [id] });
+    const request = new NextRequest(`http://localhost/api/interview/${path.join("/")}`, { method: "PUT", headers, body });
+    expect((await PUT(request, { params: Promise.resolve({ path }) })).status).toBe(200);
+    expect(backendFetch).toHaveBeenLastCalledWith(`/api/v1/interview-library/${path.join("/")}`, expect.objectContaining({ method: "PUT", body }));
+  }
+  const path = ["experiences", id];
+  const linksPath = ["experiences", id, "links"];
+  const linksBody = JSON.stringify({ resume_ids: [id], material_ids: [] });
+  const linksRequest = new NextRequest(`http://localhost/api/interview/${linksPath.join("/")}`, { method: "PUT", headers, body: linksBody });
+  expect((await PUT(linksRequest, { params: Promise.resolve({ path: linksPath }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenLastCalledWith(`/api/v1/interview-library/${linksPath.join("/")}`, expect.objectContaining({ method: "PUT", body: linksBody }));
+  const request = new NextRequest(`http://localhost/api/interview/${path.join("/")}`, { method: "DELETE", headers });
+  expect((await DELETE(request, { params: Promise.resolve({ path }) })).status).toBe(200);
+  expect(backendFetch).toHaveBeenLastCalledWith(`/api/v1/interview-library/${path.join("/")}`, expect.objectContaining({ method: "DELETE" }));
+  const anonymous = new NextRequest("http://localhost/api/interview/experiences");
+  expect((await GET(anonymous, { params: Promise.resolve({ path: ["experiences"] }) })).status).toBe(401);
+});
+
 it("仅代理已登录用户的回答版本删除请求", async () => {
   const id = "12345678-1234-1234-1234-123456789012";
   const path = ["questions", id, "answers", id];

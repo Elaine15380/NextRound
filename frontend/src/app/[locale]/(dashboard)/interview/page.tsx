@@ -36,8 +36,7 @@ const InterviewClueSearch = dynamic(() => import("@/components/dashboard/intervi
 const JobDescriptionField = dynamic(() => import("@/components/dashboard/job-description-field").then((module) => module.JobDescriptionField));
 const JobDescription = dynamic(() => import("@/components/dashboard/job-description").then((module) => module.JobDescription));
 const InterviewRecord = dynamic(() => import("@/components/dashboard/interview-record").then((module) => module.InterviewRecord));
-const ResumeLibrary = dynamic(() => import("@/components/dashboard/resume-library").then((module) => module.ResumeLibrary));
-const ProjectMaterials = dynamic(() => import("@/components/dashboard/project-materials").then((module) => module.ProjectMaterials));
+const ExperienceWorkspace = dynamic(() => import("@/components/dashboard/experience-workspace").then((module) => module.ExperienceWorkspace));
 
 type Project = { id: string; company: string; position: string; job_description: string; jd_ocr_pending?: boolean };
 type Resume = { id: string; title: string; project_id: string | null; project_ids: string[] };
@@ -385,7 +384,7 @@ export default function InterviewPage() {
   }, [projectId, view]);
 
   useEffect(() => {
-    if (view !== "projects" || !((projectId && projectTab === "prepare") || (!projectId && creatingProject))) return;
+    if (view !== "projects" || !(projectId || creatingProject)) return;
     let active = true;
     setResumesLoading(true); setResumesError(false);
     all<Resume>("/interview/resumes")
@@ -717,8 +716,7 @@ export default function InterviewPage() {
             )}
             {view === "facts" && (
               <>
-                <ResumeLibrary projects={projects} />
-                <ProjectMaterials projects={projects} />
+                <ExperienceWorkspace projects={projects} />
               </>
             )}
             {view === "projects" && (
@@ -848,6 +846,18 @@ export default function InterviewPage() {
                           setProjectId("");
                         }}>{tr("返回项目列表", "Back to interviews")}</button>
                       </div>
+                      <label className="mt-4 block max-w-md text-sm">{tr("关联简历", "Linked resume")}
+                        <select aria-label={tr("关联简历", "Linked resume")} className={`${input} mt-1`} disabled={busy || resumesLoading || resumesError} value={resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.id || ""} onChange={(event) => {
+                          const resumeId = event.target.value;
+                          void run(async () => {
+                            await apiClient.put(`/interview/projects/${projectId}/resume`, { resume_id: resumeId || null });
+                            setResumes(await all<Resume>("/interview/resumes"));
+                          }, "");
+                        }}>
+                          <option value="">{tr("暂不关联", "Not linked")}</option>
+                          {resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.title}</option>)}
+                        </select>
+                      </label>
                       <nav className="mt-5 flex gap-4 border-b border-border sm:gap-6">
                         {(
                           [
@@ -915,7 +925,7 @@ export default function InterviewPage() {
                           </details>
                           <div className="space-y-4 rounded-lg border border-border p-4">
                           <h4 className="font-semibold">{tr("1. 获取准备问题", "1. Get preparation questions")}</h4>
-                          {resumesLoading ? <p className="text-sm text-muted-foreground">{tr("正在读取关联简历…", "Loading linked resumes…")}</p> : resumesError ? <p role="alert" className="text-sm text-destructive">{tr("无法读取关联简历，请重新打开准备问题重试。", "Could not load linked resumes. Please reopen this section.")}</p> : <p className="text-sm text-muted-foreground">{resumes.find((resume) => (resume.project_ids || []).includes(projectId)) ? `${tr("已关联简历：", "Linked resume: ")}${resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.title}` : tr("当前项目未关联简历，可在“我的经历”中关联。", "No resume is linked. Link one in My experience.")}</p>}
+                          {resumesLoading ? <p className="text-sm text-muted-foreground">{tr("正在读取关联简历…", "Loading linked resumes…")}</p> : resumesError ? <p role="alert" className="text-sm text-destructive">{tr("无法读取关联简历，请重新打开准备问题重试。", "Could not load linked resumes. Please reopen this section.")}</p> : <p className="text-sm text-muted-foreground">{resumes.find((resume) => (resume.project_ids || []).includes(projectId)) ? `${tr("已关联简历：", "Linked resume: ")}${resumes.find((resume) => (resume.project_ids || []).includes(projectId))?.title}` : tr("当前面试未关联简历，可在上方选择。", "No resume is linked. Select one above.")}</p>}
                           <p className="text-xs text-muted-foreground">
                             {tr("生成问题会调用模型，可能产生费用。检索面经只通过搜索引擎查找线索。", "Generating questions uses an AI model and may incur charges. Searching uses a search engine.")}
                           </p>

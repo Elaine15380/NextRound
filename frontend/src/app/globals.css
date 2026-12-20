@@ -137,6 +137,19 @@
   --color-chart: var(--color-brand);
 }
 
+/* Let the experience workspace grow with its content instead of nesting a
+   viewport-height scroller inside the page. Other dashboard views keep their
+   existing scroll behaviour. */
+.dashboard-shell:has([data-experience-workspace]) {
+  height: auto;
+  min-height: 100dvh;
+}
+
+.dashboard-shell:has([data-experience-workspace]) > main {
+  overflow: visible;
+  flex: 1 0 auto;
+}
+
 @layer base {
   * {
     @apply border-border;
